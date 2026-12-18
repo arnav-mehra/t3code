@@ -336,6 +336,7 @@ export function originCheck(
   return {
     name: run.name,
     status,
+    ...(run.status === "queued" ? { queued: true } : {}),
     description: run.output?.title ?? null,
     url: run.detailsUrl ?? null,
   };

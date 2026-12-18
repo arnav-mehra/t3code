@@ -315,6 +315,14 @@ function toChangedFiles(value: string | null | undefined): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+function queuedJob(value: string | null | undefined) {
+  return ["created", "pending", "waiting_for_resource", "scheduled"].includes(
+    value?.trim().toLowerCase() ?? "",
+  )
+    ? { queued: true }
+    : {};
+}
+
 function toPipelineStatus(value: string | null | undefined): PullRequestCheckStatus {
   switch (value?.trim().toLowerCase()) {
     case "success":
@@ -351,6 +359,7 @@ function toChecks(raw: typeof RawMergeRequestSchema.Type): ReadonlyArray<PullReq
     {
       name: "Pipeline",
       status: toPipelineStatus(pipeline.status),
+      ...queuedJob(pipeline.status),
       description: trimmed(pipeline.source),
       url: trimmed(pipeline.web_url),
     },
@@ -503,6 +512,7 @@ export function decodePipelineStageChecksJson(
       checks.push({
         name,
         status: toPipelineStatus(stage.status),
+        ...queuedJob(stage.status),
         description: trimmed(stage.detailedStatus?.label),
         url: link(trimmed(stage.detailedStatus?.detailsPath) ?? trimmed(pipeline?.path)),
       });
@@ -519,6 +529,7 @@ export function decodePipelineStageChecksJson(
       checks.push({
         name: `${name} / ${trimmed(job.name)}`,
         status: withAllowedFailure(status, job.allowFailure),
+        ...queuedJob(downstream ? downstream.status : job.status),
         description: downstream ? "Downstream pipeline" : trimmed(job.detailedStatus?.label),
         url: link(
           downstream
@@ -705,6 +716,7 @@ export function decodeTriggerJobChecksJson(
     checks.push({
       name,
       status: withAllowedFailure(status, job.value.allow_failure),
+      ...queuedJob(downstream.status),
       description: "Downstream pipeline",
       url: trimmed(downstream.web_url),
     });

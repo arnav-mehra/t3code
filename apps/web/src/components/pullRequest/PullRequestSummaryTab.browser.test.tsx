@@ -192,3 +192,35 @@ it("ticks a description checkbox placed after an attachment and edits from the t
   );
   expect(screen.container.querySelector("textarea")!.value).toBe(ticked);
 });
+
+it("keeps failures visible and expands queued and running checks independently", async () => {
+  setup();
+  const base = { description: null, url: null };
+  await using screen = await render({
+    ...detail,
+    checks: [
+      { ...base, name: "Lint", status: "success" },
+      { ...base, name: "Build", status: "pending", queued: true },
+      { ...base, name: "Deploy", status: "skipped" },
+      { ...base, name: "Unit", status: "failure" },
+      { ...base, name: "Browser", status: "pending" },
+    ],
+  });
+  if (screen.expanded("Checks") !== "true") await screen.click("Checks");
+  const section = screen.container.querySelector('section[aria-label="Checks"]')!;
+  const summaries = [...section.querySelectorAll("summary")];
+  expect(summaries.map((row) => row.textContent)).toEqual([
+    "In progress1",
+    "Queued1",
+    "Passed1",
+    "Skipped1",
+  ]);
+  expect(section.querySelectorAll("details[open]")).toHaveLength(0);
+  expect(section.querySelector("li")?.textContent).toContain("Unit");
+  await userEvent.click(summaries[1]!);
+  expect(section.querySelector("details[open] li")?.textContent).toContain("Build");
+  await userEvent.click(summaries[0]!);
+  expect(section.querySelectorAll("details[open]")).toHaveLength(2);
+  await userEvent.click(summaries[1]!);
+  expect(section.querySelector("details[open] li")?.textContent).toContain("Browser");
+});

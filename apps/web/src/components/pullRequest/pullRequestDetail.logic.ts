@@ -371,13 +371,12 @@ export function describePullRequestChecks(
 }
 
 export function groupPullRequestChecks(checks: ReadonlyArray<PullRequestCheck>) {
-  return {
-    attention: checks.filter((check) =>
-      ["failure", "cancelled", "action-required"].includes(check.status),
-    ),
-    running: checks.filter((check) => check.status === "pending"),
-    completed: checks.filter((check) => ["success", "skipped", "neutral"].includes(check.status)),
-  };
+  const groups: Partial<Record<PullRequestCheck["status"] | "queued", PullRequestCheck[]>> = {};
+  for (const check of checks) {
+    const key = check.status === "pending" && check.queued ? "queued" : check.status;
+    (groups[key] ??= []).push(check);
+  }
+  return groups;
 }
 
 type ThreadPanelPullRequestAction = "resolve" | "ready" | "fix" | "merge";

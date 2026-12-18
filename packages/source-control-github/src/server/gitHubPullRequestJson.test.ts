@@ -550,6 +550,8 @@ describe("pull request detail decoding", () => {
       completedAt: "0001-01-01T00:00:00Z",
     };
     const queued = { ...running, status: "QUEUED", startedAt: "0001-01-01T00:00:00Z" };
+    expect(detailOf([inWorkflow(queued)]).checks[0]?.queued).toBe(true);
+    expect(detailOf([inWorkflow(running)]).checks[0]?.queued).toBeUndefined();
     const checksOf = (rollup: ReadonlyArray<Record<string, unknown>>) => {
       const detail = detailOf(rollup.map(inWorkflow));
       return [detail.checks.map((check) => [check.name, check.status]), detail.checksState];

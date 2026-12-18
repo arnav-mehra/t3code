@@ -224,6 +224,7 @@ function withUnfinishedWorkflowRuns(
       .map((run): PullRequestCheck => ({
         name: run.name,
         status: "pending",
+        ...(run.queued ? { queued: true } : {}),
         description: "This workflow run has not finished.",
         url: run.url,
       })),

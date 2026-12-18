@@ -114,6 +114,8 @@ export type PullRequestCheckStatus = typeof PullRequestCheckStatus.Type;
 export const PullRequestCheck = Schema.Struct({
   name: TrimmedNonEmptyString,
   status: PullRequestCheckStatus,
+  /** A pending check the host reports as waiting to start. */
+  queued: Schema.optional(Schema.Boolean),
   description: Schema.NullOr(Schema.String),
   url: Schema.NullOr(Schema.String),
   required: Schema.optional(Schema.Boolean),

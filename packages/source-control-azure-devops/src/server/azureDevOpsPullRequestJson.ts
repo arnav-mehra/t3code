@@ -400,7 +400,7 @@ const CHECK_POLICY_TYPES = new Set([BUILD_POLICY_TYPE, STATUS_POLICY_TYPE]);
 /** Azure reports `queued` for a build that will never start on its own, so name those apart. */
 function toPolicyCheckProgress(
   raw: RawPolicyEvaluation,
-): Pick<PullRequestCheck, "status" | "description"> {
+): Pick<PullRequestCheck, "status" | "description" | "queued"> {
   const settled = (status: PullRequestCheck["status"]) => ({ status, description: null });
   switch (raw.status.trim().toLowerCase()) {
     case "approved":
@@ -419,7 +419,8 @@ function toPolicyCheckProgress(
       return settled("pending");
   }
   const expired = raw.context?.isExpired === true;
-  if (!expired && raw.configuration.settings?.manualQueueOnly !== true) return settled("pending");
+  if (!expired && raw.configuration.settings?.manualQueueOnly !== true)
+    return { ...settled("pending"), queued: true };
   // Only a blocking build holds the pull request; an optional one nobody queues never runs.
   return {
     status: raw.configuration.isBlocking === true ? "action-required" : "skipped",

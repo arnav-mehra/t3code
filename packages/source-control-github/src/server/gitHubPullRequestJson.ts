@@ -407,6 +407,7 @@ export interface GitHubPullRequestDetail extends GitHubPullRequestListItem {
 }
 
 export interface GitHubWorkflowRunApproval {
+  readonly queued?: boolean;
   readonly pullRequestNumbers: ReadonlyArray<number>;
   readonly id: number;
   readonly name: string;
@@ -721,6 +722,9 @@ function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): Rea
         check: {
           name,
           status,
+          ...(["QUEUED", "WAITING", "PENDING"].includes(check.status?.trim().toUpperCase() ?? "")
+            ? { queued: true }
+            : {}),
           description: trimmed(check.description),
           url: trimmed(check.detailsUrl) ?? trimmed(check.targetUrl),
           ...(typeof check.isRequired === "boolean" ? { required: check.isRequired } : {}),
@@ -1299,6 +1303,7 @@ export function decodeUnfinishedWorkflowRunsJson(
     decoded.success.workflow_runs
       .filter((run) => UNFINISHED_WORKFLOW_RUN_STATUSES.has(run.status ?? ""))
       .map((run) => ({
+        ...(run.status !== "in_progress" ? { queued: true } : {}),
         pullRequestNumbers: run.pull_requests?.map((pr) => pr.number) ?? [],
         id: run.id,
         name: trimmed(run.name) ?? `Workflow run ${run.id}`,

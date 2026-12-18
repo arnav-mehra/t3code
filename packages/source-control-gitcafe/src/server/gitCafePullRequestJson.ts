@@ -714,6 +714,7 @@ export function toChecks(checks: typeof GitCafeChecks.Type): ReadonlyArray<PullR
     kept.map((check) => ({
       name: check.name,
       status: checkStatus(check),
+      ...(check.status === "queued" ? { queued: true } : {}),
       description: check.summary,
       url: check.detailsUrl,
     })),

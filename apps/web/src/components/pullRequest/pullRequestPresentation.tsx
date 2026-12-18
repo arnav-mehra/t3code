@@ -12,6 +12,7 @@ import type {
 } from "@t3tools/contracts";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import {
+  ClockIcon,
   CircleCheckIcon,
   CircleDashedIcon,
   CircleDotIcon,
@@ -277,15 +278,23 @@ function isWorkflowApprovalCheck(check: Pick<PullRequestCheck, "status" | "url">
 }
 
 export function pullRequestCheckStatusLabel(
-  check: Pick<PullRequestCheck, "status" | "url">,
+  check: Pick<PullRequestCheck, "status" | "url" | "queued">,
   resolve: MessageResolver = mSource,
 ): string {
+  if (check.status === "pending" && check.queued)
+    return resolve(msg({ context: "check status" })`Queued`);
   return isWorkflowApprovalCheck(check)
     ? resolve(msg("Awaiting approval"))
     : resolve(CHECK_STATUS_PRESENTATION[check.status].label);
 }
 
-export function PullRequestCheckStatusIcon({ status }: { status: PullRequestCheckStatus }) {
+export function PullRequestCheckStatusIcon({
+  status,
+}: {
+  status: PullRequestCheckStatus | "queued";
+}) {
+  if (status === "queued")
+    return <ClockIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
   const presentation = CHECK_STATUS_PRESENTATION[status];
   return (
     <presentation.Icon
