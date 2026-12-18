@@ -1442,6 +1442,49 @@ describe("sidebar thread card layout", () => {
 });
 
 describe("sidebar thread group collapse", () => {
+  it("uses a custom card layout inside a group and restores the compact row on reset", async () => {
+    using stack = new DisposableStack();
+    const previous = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previous));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarRowLayout: {
+        top: ["title:truncate"],
+        middle: ["agents", "subagents", "pullRequest", "spacer", "time"],
+        bottom: [],
+        hidden: [
+          "branch:wide",
+          "environment:wide",
+          "terminals",
+          "projectIcon",
+          "projectName",
+          "issues",
+        ],
+      },
+    });
+    const proj = project("web");
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(
+      [0, 1].map((index) => ({
+        ...threadShell(proj.id, index),
+        group: { id: "layout-group", name: "Custom layout" },
+      })),
+    );
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+    const rows = (kind: string) =>
+      screen.container.querySelectorAll(`[data-testid="sidebar-row-${kind}"]`);
+    await expect.poll(() => rows("card").length).toBe(2);
+    expect(rows("card")[0]?.textContent).toContain("Thread 0");
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    await expect.poll(() => rows("outline").length).toBe(2);
+  });
+
   // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
   it("expands a group in Snoozed without collapsing it in Active", async () => {
     using stack = new DisposableStack();
