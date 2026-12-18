@@ -39,7 +39,11 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
-import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  persistClientSettingsPatch,
+} from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
@@ -1463,6 +1467,11 @@ describe("sidebar thread group collapse", () => {
       },
     });
     const proj = project("web");
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [proj.environmentId, { environment: { environmentId: proj.environmentId } } as never],
+      ]),
+    );
     vi.mocked(useProjects).mockReturnValue([proj]);
     vi.mocked(useQuietThreadShells).mockReturnValue(
       [0, 1].map((index) => ({
@@ -1477,11 +1486,12 @@ describe("sidebar thread group collapse", () => {
         </SidebarProvider>
       </SharedTooltipProvider>,
     );
+    await expect.element(screen.getByText("Custom layout").first()).toBeVisible();
     const rows = (kind: string) =>
       screen.container.querySelectorAll(`[data-testid="sidebar-row-${kind}"]`);
     await expect.poll(() => rows("card").length).toBe(2);
     expect(rows("card")[0]?.textContent).toContain("Thread 0");
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    await persistClientSettingsPatch({ sidebarRowLayout: {} }, () => Promise.resolve());
     await expect.poll(() => rows("outline").length).toBe(2);
   });
 
