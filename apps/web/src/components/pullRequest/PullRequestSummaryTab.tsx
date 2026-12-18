@@ -574,6 +574,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   const fixCheckLabel =
     requestedFixCheckLabel ?? gt({ context: "verb, fix a review finding" })`Fix`;
   const terminology = sourceControlClients.get(detail.provider).changeRequest;
+  const expanded = useClientSettings((settings) => settings.pullRequestExpandedSections);
   const viewKey = `${environmentId}:${detail.url}`;
   const rememberView = (patch: Partial<SummaryView>) => {
     const view = summaryViewByScopeKey.get(viewKey) ?? {
@@ -1105,7 +1106,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
 
       <PullRequestSection
         key={`description:${detail.url}`}
-        openKey={`${viewKey}:description`}
+        defaultOpen={expanded.description}
         title={gt`Description`}
         keepMounted
         revealCount={descriptionReveals}
@@ -1162,10 +1163,9 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
 
       <PullRequestSection
         key={`checks:${detail.url}`}
-        openKey={`${viewKey}:checks`}
+        defaultOpen={expanded.checks}
         title={gt({ context: "CI checks section" })`Checks`}
         name="checks"
-        defaultOpen={false}
         revealCount={checksReveals}
       >
         {checksStale ? (
@@ -1228,7 +1228,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
 
       <PullRequestSection
         key={`comments:${detail.url}`}
-        openKey={`${viewKey}:comments`}
+        defaultOpen={expanded.comments}
         title={gt`Comments (${{ count: detail.commentCount }})`}
         actions={
           <div className="flex shrink-0 items-center gap-1">

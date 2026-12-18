@@ -554,6 +554,15 @@ export const ClientSettingsSchema = Schema.Struct({
     PullRequestMergeMethod,
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 
+  pullRequestExpandedSections: Schema.Struct({
+    description: Schema.Boolean,
+    checks: Schema.Boolean,
+    comments: Schema.Boolean,
+  }).pipe(
+    Schema.withDecodingDefault(
+      Effect.succeed({ description: true, checks: false, comments: true }),
+    ),
+  ),
   pullRequestLinksOpenInApp: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
   composerRichTextEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),

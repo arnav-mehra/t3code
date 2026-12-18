@@ -10,6 +10,7 @@ import { userEvent } from "vite-plus/test/browser";
 const state = vi.hoisted(() => ({
   update: vi.fn(),
   canUpdate: true,
+  sections: undefined as ClientSettings["pullRequestExpandedSections"] | undefined,
   timestampFormat: "locale" as "locale" | "12-hour" | "24-hour",
   openLink: vi.fn(async () => {}),
 }));
@@ -28,7 +29,12 @@ vi.mock(import("~/state/session"), async (original) => ({
 vi.mock(import("~/hooks/useSettings"), async (original) => ({
   ...(await original()),
   useClientSettings: ((select?: (settings: ClientSettings) => unknown) => {
-    const settings = { ...DEFAULT_CLIENT_SETTINGS, timestampFormat: state.timestampFormat };
+    const settings = {
+      ...DEFAULT_CLIENT_SETTINGS,
+      pullRequestExpandedSections:
+        state.sections ?? DEFAULT_CLIENT_SETTINGS.pullRequestExpandedSections,
+      timestampFormat: state.timestampFormat,
+    };
     return select ? select(settings) : settings;
   }) as never,
 }));
@@ -50,6 +56,7 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
 });
 
 function setup() {
+  state.sections = undefined;
   state.update.mockReset();
   state.update.mockResolvedValue({ _tag: "Success", value: undefined });
   state.canUpdate = true;
@@ -223,4 +230,25 @@ it("keeps failures visible and expands queued and running checks independently",
   expect(section.querySelectorAll("details[open]")).toHaveLength(2);
   await userEvent.click(summaries[1]!);
   expect(section.querySelector("details[open] li")?.textContent).toContain("Browser");
+});
+
+it("applies section defaults each time the same pull request opens", async () => {
+  setup();
+  {
+    await using screen = await render();
+    expect(screen.expanded("Description")).toBe("true");
+    expect(screen.expanded("Checks")).toBe("false");
+    expect(screen.expanded("Comments (0)")).toBe("true");
+  }
+  state.sections = { description: false, checks: true, comments: false };
+  {
+    await using screen = await render();
+    expect(screen.expanded("Description")).toBe("false");
+    expect(screen.expanded("Checks")).toBe("true");
+    expect(screen.expanded("Comments (0)")).toBe("false");
+    await screen.click("Checks");
+    expect(screen.expanded("Checks")).toBe("false");
+  }
+  await using reopened = await render();
+  expect(reopened.expanded("Checks")).toBe("true");
 });

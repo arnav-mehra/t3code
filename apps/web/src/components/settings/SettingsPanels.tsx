@@ -104,6 +104,7 @@ import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Checkbox } from "../ui/checkbox";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -580,6 +581,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Diff whitespace changes`]
       : []),
     ...(settings.diffLayout !== DEFAULT_UNIFIED_SETTINGS.diffLayout ? [gt`Diff layout`] : []),
+    ...(hasCustomPrSections(settings.pullRequestExpandedSections)
+      ? [gt`Sections expanded on open`]
+      : []),
     ...(settings.proactivePanelsEnabled !== DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled
       ? [gt`Open subagents, pull requests, and changes panels proactively`]
       : []),
@@ -732,6 +736,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,
+      pullRequestExpandedSections: DEFAULT_UNIFIED_SETTINGS.pullRequestExpandedSections,
       proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
       showSkillsInSlashMenu: DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu,
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
@@ -1773,6 +1778,16 @@ function DiffColorsSettingsRow() {
   );
 }
 
+const prSections = ["description", "checks", "comments"] as const;
+
+function hasCustomPrSections(
+  sections: typeof DEFAULT_UNIFIED_SETTINGS.pullRequestExpandedSections,
+) {
+  return prSections.some(
+    (key) => sections[key] !== DEFAULT_UNIFIED_SETTINGS.pullRequestExpandedSections[key],
+  );
+}
+
 export function DiffsSettingsPanel() {
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -1780,6 +1795,12 @@ export function DiffsSettingsPanel() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
 
+  const expanded = settings.pullRequestExpandedSections;
+  const sectionLabels = {
+    description: gt`Description`,
+    checks: gt({ context: "CI checks section" })`Checks`,
+    comments: gt`Comments`,
+  };
   return (
     <SettingsPageContainer>
       <SettingsSection id="diffs" title={gt`Diffs`}>
@@ -1916,6 +1937,43 @@ export function DiffsSettingsPanel() {
           }
         />
         <PullRequestLinksOpenInAppSetting />
+        <SettingsRow
+          {...setting("pull-request-expanded-sections")}
+          resetAction={
+            hasCustomPrSections(expanded) ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset expanded pull request sections to default`}
+                onClick={() =>
+                  updateSettings({
+                    pullRequestExpandedSections:
+                      DEFAULT_UNIFIED_SETTINGS.pullRequestExpandedSections,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div
+              role="group"
+              aria-label={gt`Sections expanded on open`}
+              className="flex flex-wrap gap-x-4 gap-y-2"
+            >
+              {prSections.map((key) => (
+                <label key={key} className="flex cursor-pointer items-center gap-1.5 text-sm">
+                  <Checkbox
+                    checked={expanded[key]}
+                    onCheckedChange={(checked) =>
+                      updateSettings({
+                        pullRequestExpandedSections: { ...expanded, [key]: checked },
+                      })
+                    }
+                  />
+                  {sectionLabels[key]}
+                </label>
+              ))}
+            </div>
+          }
+        />
       </SettingsSection>
     </SettingsPageContainer>
   );
