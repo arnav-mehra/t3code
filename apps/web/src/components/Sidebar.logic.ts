@@ -206,7 +206,7 @@ export function useRetainedValue<T>(key: string | null, value: T | null): T | nu
 export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
   args.isSorting ? defaultAnimateLayoutChanges(args) : false;
 
-// Snoozed rows cannot accept drops without a wake time. Working rows only drag out as chat context.
+// Snoozed rows cannot accept drops without a wake time. Working rows can join groups, but cannot be manually sorted on the shelf.
 
 export type SidebarSection = ThreadListSection;
 
@@ -322,8 +322,9 @@ export function resolveSidebarDropTarget(
       }
     }
   } else if (over.kind === "group" && !down) {
-    // A collapsed heading takes the drop, whichever member the open thread leaves visible.
-    if (over.collapsed || !inGroup(items[overIndex + 1], over.group)) at += 1;
+    // Enter the destination group from below too. Keep the exit slot above a row's own open group.
+    if (active.group !== over.group || over.collapsed || !inGroup(items[overIndex + 1], over.group))
+      at += 1;
   } else if (down && over.kind === "thread" && over.group !== undefined) {
     // Below a collapsed group's visible row, the drop lands past the rows it hides.
     while (hiddenIn(rest[at], over.group)) at += 1;
@@ -367,6 +368,7 @@ export function resolveSidebarDropTarget(
             (inGroup(after, before.group) || before.group === own)
           ? before.group
           : null;
+  if (active.section === "working" && group === null) return null;
   const loose = (item: SidebarListItem | undefined) =>
     item?.kind === "thread" && item.group === undefined;
   const below = moved
@@ -472,6 +474,7 @@ export function resolveSidebarDropVerb(
   if (to === null || to === from || to === "working" || to === "snoozed") return null;
   if (to === "pinned") return "pin";
   if (to === "settled") return "settle";
+  if (from === "working") return null;
   if (from === "pinned") return "unpin";
   if (from === "settled") return "unsettle";
   return "wake";
@@ -579,7 +582,8 @@ export function planSidebarThreadDrop(input: {
   readonly target: Pick<
     SidebarDropTarget,
     "section" | "pinnedOrder" | "activeOrder" | "bounds" | "heir" | "above" | "stays"
-  >;
+  > &
+    Partial<Pick<SidebarDropTarget, "group">>;
   readonly pinnedOrder: readonly string[];
   readonly pinnedKeysById: ReadonlyMap<string, string | null | undefined>;
   readonly reorderableKeys: ReadonlySet<string>;
@@ -600,7 +604,8 @@ export function planSidebarThreadDrop(input: {
   } = input;
   // An unpinned member of a pinned group has a section other than its row's. Without this, a
   // drop back on its own place would pin it.
-  if (activeSection === "working" || target.stays) return { kind: "none" };
+  if ((activeSection === "working" && target.group == null) || target.stays)
+    return { kind: "none" };
   if (input.supportsSettlement === false && (target.section === "settled" || activeSettled)) {
     return { kind: "none" };
   }

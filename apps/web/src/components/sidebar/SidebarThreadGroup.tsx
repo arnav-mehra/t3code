@@ -242,6 +242,7 @@ export function useSidebarOutlines(input: {
 
 export function SidebarThreadGroup(props: {
   outline: Outline;
+  onDraftDrop?: (() => void) | undefined;
   canEdit: boolean;
   canSettle: boolean;
   canPin: boolean;
@@ -327,6 +328,7 @@ export function SidebarThreadGroup(props: {
     disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,
   });
+  const [draftOver, setDraftOver] = useState(false);
   const [cutOffName, setCutOffName] = useState<string | null>(null);
   const dragging = isDragging && !props.contextDrag;
   const offset = dragging ? (transform?.y ?? 0) : null;
@@ -384,12 +386,34 @@ export function SidebarThreadGroup(props: {
       <button
         type="button"
         data-sidebar-row={id}
+        onDragOver={(event) => {
+          if (
+            !props.onDraftDrop ||
+            !event.dataTransfer.types.includes("application/x-t3-sidebar-draft")
+          )
+            return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          setDraftOver(true);
+        }}
+        onDragLeave={() => setDraftOver(false)}
+        onDrop={(event) => {
+          setDraftOver(false);
+          if (
+            !props.onDraftDrop ||
+            !event.dataTransfer.types.includes("application/x-t3-sidebar-draft")
+          )
+            return;
+          event.preventDefault();
+          props.onDraftDrop();
+        }}
         data-sidebar-parent={
           section === "active" || section === "pinned" ? undefined : `shelf:${section}`
         }
         aria-expanded={!collapsed}
         onClick={props.onToggle}
         className={cn(
+          draftOver && props.onDraftDrop && "ring-1 ring-inset ring-primary bg-sidebar-row-hover",
           // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
           "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           active

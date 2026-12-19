@@ -1637,17 +1637,63 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
 
+  const [draggedDraft, setDraggedDraft] = useState<DraftId | null>(null);
+  const draftSessions = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
+  const draftGroups = new Map(
+    [...groupOutlines.values()]
+      .filter(({ section }) => section === "active" || section === "pinned")
+      .map((outline) => [outline.group.id, outline]),
+  );
   const { draftIds, routeDraftComposer } = useSidebarDrafts(
     scopedProjectKeys,
     routeDraftIdForRows,
     draftTerminalLabels,
     excludedEnvironmentIds,
+    draftGroups.size > 0,
   );
-  // Draft rows sit above the threads, so jumps and traversal reach them first.
+  const draftsByHeading = new Map<string, DraftId[]>();
+  const looseDrafts = draftIds.filter((id) => {
+    const group = draftSessions[id]?.group;
+    const heading = group && draftGroups.get(group.id);
+    if (!heading) return true;
+    if (!heading.collapsed || id === routeDraftIdForRows) {
+      const ids = draftsByHeading.get(heading.id) ?? [];
+      ids.push(id);
+      draftsByHeading.set(heading.id, ids);
+    }
+    return false;
+  });
+  const dropDraft = (id: DraftId, group: ThreadGroup) => {
+    setDraggedDraft(null);
+    const store = useComposerDraftStore.getState();
+    const draft = store.getDraftSession(id);
+    if (
+      !draft ||
+      draft.promotedTo != null ||
+      draft.group?.id === group.id ||
+      !readEnvironmentThreadGroupsEnabled(draft.environmentId)
+    )
+      return;
+    store.setLogicalProjectDraftThreadId(
+      draft.logicalProjectKey,
+      scopeProjectRef(draft.environmentId, draft.projectId),
+      id,
+      { group },
+    );
+  };
   // Search hides them, so they drop out while it is open.
-  const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
+  const listedDraftIds = showThreadList
+    ? [...looseDrafts, ...[...draftsByHeading.values()].flat()]
+    : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
-  const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
+  const orderedRowKeys = showThreadList ? looseDrafts.map((id) => `draft:${id}`) : [];
+  for (const key of allOrderedThreadKeys) {
+    const outline = outlines.get(key);
+    if (showThreadList && outline && threadShellKey(outline.members[0]!) === key) {
+      for (const id of draftsByHeading.get(outline.id) ?? []) orderedRowKeys.push(`draft:${id}`);
+    }
+    if (!outline?.collapsed || key === routeRowThreadKey) orderedRowKeys.push(key);
+  }
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
@@ -2050,7 +2096,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isContextDrag =
     projectFolders !== null ||
     dragState?.contextDrag === true ||
-    dragState?.activeSection === "working";
+    (dragState?.activeSection === "working" && draftGroups.size === 0);
   const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
@@ -2358,7 +2404,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       16;
     // dnd-kit compensates for the headers above the lifted row once, on pickup.
     dragScrollRef.current =
-      viewport && projectFolders === null && activeSection !== "working" && !draggedGroup
+      viewport &&
+      projectFolders === null &&
+      (activeSection !== "working" || draftGroups.size > 0) &&
+      !draggedGroup
         ? {
             viewport,
             top: viewport.scrollTop,
@@ -2700,11 +2749,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const group =
       to === undefined ||
       target.group === from ||
-      (listed !== "pinned" && listed !== "active") ||
+      (listed !== "pinned" && listed !== "active" && listed !== "working") ||
       !reorderableKeys.has(activeKey) ||
       !readEnvironmentThreadGroupsEnabled(thread.environmentId)
         ? undefined
         : { from, to };
+    if (listed === "working" && !group) return null;
     if (plan.kind === "none") {
       // No plan also means the order could not be written. Only a drop that keeps the order and
       // leaves the group's first place alone can change the group with no key write.
@@ -4177,10 +4227,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     };
                     const from =
                       isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
-                    const items: ReactNode[] = [
+                    const renderDrafts = (ids: readonly DraftId[], key: string) => (
                       <SidebarDraftBlock
-                        key="draft-sessions"
-                        draftIds={draftIds}
+                        key={key}
+                        draftIds={ids}
+                        grouped={key !== "draft-sessions"}
+                        onDraftDrag={draftGroups.size ? setDraggedDraft : undefined}
                         routeDraftComposer={routeDraftComposer}
                         terminalLabels={draftTerminalLabels}
                         jumpLabelByDraftId={draftJumpLabelById}
@@ -4192,8 +4244,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onNavigateToDraft={navigateToDraft}
                         onDraftContextMenu={handleDraftContextMenu}
                         onFileDropDraft={handleFileDrop}
-                      />,
-                    ];
+                      />
+                    );
+                    const items: ReactNode[] = [renderDrafts(looseDrafts, "draft-sessions")];
                     for (const item of sidebarListItems) {
                       if (item.kind === "group") {
                         const outline = groupOutlines.get(item.key);
@@ -4203,6 +4256,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           <SidebarThreadGroup
                             key={outline.id}
                             outline={outline}
+                            onDraftDrop={
+                              draggedDraft &&
+                              draftGroups.has(outline.group.id) &&
+                              (item.section === "active" || item.section === "pinned")
+                                ? () => {
+                                    dropDraft(draggedDraft, outline.group);
+                                    if (outline.collapsed)
+                                      toggleGroup(outline.section, outline.group.id);
+                                  }
+                                : undefined
+                            }
                             tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
                             canEdit={canOperateThreads(outline.members)}
                             canSettle={canOperateThreads(outline.members, true)}
@@ -4277,6 +4341,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }}
                           />,
                         );
+                        const groupedDrafts = draftsByHeading.get(outline.id);
+                        if (groupedDrafts)
+                          items.push(renderDrafts(groupedDrafts, "drafts:" + outline.id));
                         continue;
                       }
                       if (item.kind === "thread") {

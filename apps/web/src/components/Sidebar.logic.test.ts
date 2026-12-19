@@ -644,6 +644,13 @@ describe("Working shelf (beta)", () => {
       const writable = new Set(keysById.keys());
 
       it.each([
+        {
+          name: "on an expanded heading",
+          drag: "a",
+          over: "heading:G",
+          group: "G",
+          order: "a g1 g2",
+        },
         { name: "under a heading", drag: "a", over: "g1", group: "G", order: "a g1 g2" },
         { name: "between members", drag: "a", over: "g2", group: "G", order: "g1 a g2" },
         { name: "out of its group", drag: "g2", over: "b", group: null, order: "b g2 c" },
@@ -684,6 +691,27 @@ describe("Working shelf (beta)", () => {
           true,
         );
         expect(listed.map(({ key }) => key)).toEqual(target.activeOrder);
+      });
+
+      it("lets Working threads join groups without enabling free sorting on the shelf", () => {
+        const rows = [...grouped.slice(0, -2), marker("working-header"), row("new", "working")];
+        expect(resolveSidebarDropTarget(rows, "new", "b")).toBeNull();
+        for (const over of ["heading:G", "g1", "heading:H"]) {
+          const target = resolveSidebarDropTarget(rows, "new", over)!;
+          expect(target.group).toBe(over === "heading:H" ? "H" : "G");
+          expect(
+            planSidebarThreadDrop({
+              activeKey: "new",
+              activeSection: "working",
+              target,
+              pinnedOrder: [],
+              activeOrder: [...keysById.keys()],
+              pinnedKeysById: new Map(),
+              activeKeysById: keysById,
+              reorderableKeys: new Set([...writable, "new"]),
+            }),
+          ).toMatchObject({ kind: "move-active", unsnooze: false, unpin: false });
+        }
       });
 
       it("drops at the visible edges of a collapsed group that shows only the open thread", () => {

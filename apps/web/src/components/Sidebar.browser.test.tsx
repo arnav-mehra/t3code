@@ -48,6 +48,7 @@ import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
+  readEnvironmentThreadGroupsEnabled,
   readThreadShell,
   useProjects,
   useQuietThreadShells,
@@ -1446,6 +1447,55 @@ describe("sidebar thread card layout", () => {
 });
 
 describe("sidebar thread group collapse", () => {
+  it("moves an unsent draft under a group heading", async () => {
+    using stack = new DisposableStack();
+    const drafts = useComposerDraftStore.getState();
+    stack.defer(() => useComposerDraftStore.setState(drafts, true));
+    vi.mocked(readEnvironmentThreadGroupsEnabled).mockReturnValue(true);
+    stack.defer(() => vi.mocked(readEnvironmentThreadGroupsEnabled).mockRestore());
+    const draftId = DraftId.make("group-move");
+    const proj = project("web");
+    drafts.setProjectDraftThreadId(scopeProjectRef(proj.environmentId, proj.id), draftId, {
+      threadId: ThreadId.make("draft-move"),
+    });
+    drafts.setPrompt(draftId, "Unsent prompt");
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [proj.environmentId, { environment: { environmentId: proj.environmentId } } as never],
+      ]),
+    );
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(
+      [0, 1].map((index) => ({
+        ...threadShell(proj.id, index),
+        group: { id: "layout-group", name: "Custom layout" },
+      })),
+    );
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+    await expect.element(screen.getByText("Custom layout").first()).toBeVisible();
+
+    const heading = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="group:active:layout-group"]',
+    )!;
+    const draft = screen.container.querySelector<HTMLElement>('[data-testid="sidebar-draft-row"]')!;
+    const dataTransfer = new DataTransfer();
+    for (const type of ["dragstart", "dragover", "drop"]) {
+      await act(() => {
+        (type === "dragstart" ? draft : heading).dispatchEvent(
+          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
+        );
+      });
+    }
+    expect(drafts.getDraftSession(draftId)?.group?.id).toBe("layout-group");
+    expect(heading.closest("li")?.nextElementSibling?.textContent).toContain("Unsent prompt");
+  });
+
   it("uses a custom card layout inside a group and restores the compact row on reset", async () => {
     using stack = new DisposableStack();
     const previous = getClientSettings();

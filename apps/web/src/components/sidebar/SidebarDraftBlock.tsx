@@ -141,6 +141,8 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     position: { x: number; y: number },
     source: ContextMenuSource,
   ) => void;
+  grouped?: boolean | undefined;
+  onDraftDrag?: ((id: DraftId | null) => void) | undefined;
   onFileDrop: (draftId: DraftId, files: File[]) => void;
 }) {
   const { draftId, onContextMenu, onDiscard, onFileDrop, onNavigate } = props;
@@ -219,7 +221,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     onDiscard(draftId);
   };
   return (
-    <li className="list-none py-0.5">
+    <li className={cn("list-none py-0.5", props.grouped && "ps-5")}>
       <div
         role="button"
         tabIndex={0}
@@ -227,6 +229,14 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         aria-label={accessibility.label}
         aria-current={accessibility.current}
         data-testid="sidebar-draft-row"
+        draggable={Boolean(props.onDraftDrag)}
+        onDragStart={(event) => {
+          if (!props.onDraftDrag) return;
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("application/x-t3-sidebar-draft", draftId);
+          props.onDraftDrag(draftId);
+        }}
+        onDragEnd={() => props.onDraftDrag?.(null)}
         className={cn(
           "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           props.isActive
@@ -315,6 +325,7 @@ export function useSidebarDrafts(
   routeDraftId: string | null,
   terminalLabels: ReadonlyMap<string, string>,
   excludedEnvironmentIds?: ReadonlySet<string>,
+  showNewDraft = false,
 ): { draftIds: readonly DraftId[]; routeDraftComposer: ComposerThreadDraftState | null } {
   const [frozenRoute, setFrozenRoute] = useState<{
     routeDraftId: string | null;
@@ -343,7 +354,7 @@ export function useSidebarDrafts(
           pendingOwners.has(draftKey) ||
           draftTerminalLabel(session, terminalLabels) !== null ||
           (draftKey === routeDraftId
-            ? routeDraftComposer !== null
+            ? showNewDraft || routeDraftComposer !== null
             : composerDraftHasUserContent(store.draftsByThreadKey[draftKey]));
         if (isListed) listed.push([draftKey, session]);
       }
@@ -370,6 +381,8 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
     position: { x: number; y: number },
     source: ContextMenuSource,
   ) => void;
+  grouped?: boolean | undefined;
+  onDraftDrag?: ((id: DraftId | null) => void) | undefined;
   onFileDropDraft: (draftId: DraftId, files: File[]) => void;
 }) {
   const pendingOwners = usePendingKeyOwners();
@@ -408,9 +421,11 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             key={draftId}
             draftId={draftId}
             composer={composer}
+            grouped={props.grouped}
+            onDraftDrag={props.onDraftDrag}
             fallbackLabel={
               draftTerminalLabel(session, props.terminalLabels) ??
-              (pendingOwners.has(draftId) ? gt`API key` : null)
+              (pendingOwners.has(draftId) ? gt`API key` : gt`New thread`)
             }
             project={props.projectByKey.get(projectKey) ?? null}
             projectIconFallbacks={
@@ -427,11 +442,13 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
           />
         );
       })}
-      <li
-        aria-hidden
-        data-testid="sidebar-draft-divider"
-        className="mx-2.5 my-1.5 h-px list-none bg-sidebar-border/60"
-      />
+      {!props.grouped && (
+        <li
+          aria-hidden
+          data-testid="sidebar-draft-divider"
+          className="mx-2.5 my-1.5 h-px list-none bg-sidebar-border/60"
+        />
+      )}
     </>
   );
 });
