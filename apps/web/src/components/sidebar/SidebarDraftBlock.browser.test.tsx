@@ -30,6 +30,7 @@ function DraftBlock(props: {
       projectDisplayNameByKey={props.projectDisplayNameByKey ?? new Map()}
       routeDraftId={routeDraftId}
       layout={DEFAULT_SIDEBAR_ROW_LAYOUT}
+      onDiscardDraft={vi.fn()}
       onNavigateToDraft={vi.fn()}
       onDraftContextMenu={vi.fn()}
       onFileDropDraft={props.onFileDropDraft ?? vi.fn()}

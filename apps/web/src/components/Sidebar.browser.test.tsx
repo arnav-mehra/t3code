@@ -55,7 +55,8 @@ import {
   useServerConfigs,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { readEnvironmentScope } from "../state/session";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1447,6 +1448,43 @@ describe("sidebar thread card layout", () => {
 });
 
 describe("sidebar thread group collapse", () => {
+  it("opens a draft directly in a single-project group from its heading", async () => {
+    using stack = new DisposableStack();
+    const proj = project("web");
+    const group = { id: "layout-group", name: "Custom layout" };
+    const ref = scopeProjectRef(proj.environmentId, proj.id);
+    const start = vi.fn().mockResolvedValue(null);
+    vi.mocked(readEnvironmentThreadGroupsEnabled).mockReturnValue(true);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([proj.environmentId]);
+    stack.defer(() => {
+      vi.mocked(readEnvironmentThreadGroupsEnabled).mockRestore();
+      vi.mocked(readEnvironmentScope).mockRestore();
+      vi.mocked(useConnectedEnvironmentIds).mockRestore();
+      vi.mocked(useHandleNewThread).mockRestore();
+    });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: ref,
+      defaultProjectFallbackReady: true,
+      handleNewThread: start,
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([{ ...threadShell(proj.id, 0), group }]);
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+    await screen.getByRole("button", { name: "New thread in group" }).click();
+    expect(start).toHaveBeenCalledExactlyOnceWith(ref, { group });
+  });
+
   it("moves an unsent draft under a group heading", async () => {
     using stack = new DisposableStack();
     const drafts = useComposerDraftStore.getState();

@@ -1,4 +1,3 @@
-import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
@@ -279,6 +278,8 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
                   <button
                     type="button"
                     aria-label={gt`Discard draft`}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
                     onClick={handleDiscard}
                     className="pointer-events-none inline-flex cursor-pointer items-center rounded-md bg-transparent px-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100"
                   >
@@ -375,6 +376,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   projectDisplayNameByKey: ReadonlyMap<string, string>;
   routeDraftId: string | null;
   layout: SidebarRowLayout;
+  onDiscardDraft: (draftId: DraftId) => void;
   onNavigateToDraft: (draftId: DraftId) => void;
   onDraftContextMenu: (
     draftId: DraftId,
@@ -436,7 +438,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             jumpLabel={props.jumpLabelByDraftId?.get(draftId) ?? null}
             cardHeight={cardHeight}
             onNavigate={props.onNavigateToDraft}
-            onDiscard={discardComposerDraft}
+            onDiscard={props.onDiscardDraft}
             onContextMenu={props.onDraftContextMenu}
             onFileDrop={props.onFileDropDraft}
           />

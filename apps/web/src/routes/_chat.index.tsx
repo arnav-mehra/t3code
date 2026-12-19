@@ -32,6 +32,8 @@ import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../st
 const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 
 function ChatIndexRouteView() {
+  const { closedDraft } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
 
@@ -40,6 +42,21 @@ function ChatIndexRouteView() {
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
+  if (closedDraft) {
+    return (
+      <SidebarInset className="h-dvh">
+        <WorkspacePageHeader electron={isElectron} />
+        <div className="flex flex-1 items-center justify-center">
+          <Button
+            variant="outline"
+            onClick={() => void navigate({ to: "/", search: {}, replace: true })}
+          >
+            <T>New thread</T>
+          </Button>
+        </div>
+      </SidebarInset>
+    );
+  }
   return <IndexDraftLanding />;
 }
 
@@ -154,5 +171,7 @@ function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
 }
 
 export const Route = createFileRoute("/_chat/")({
+  validateSearch: (search): { closedDraft?: boolean } =>
+    search.closedDraft === true ? { closedDraft: true } : {},
   component: ChatIndexRouteView,
 });

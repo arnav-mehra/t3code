@@ -1658,7 +1658,7 @@ export default function Sidebar({
     routeDraftIdForRows,
     draftTerminalLabels,
     excludedEnvironmentIds,
-    draftGroups.size > 0,
+    true,
   );
   const draftsAfterRow = new Map<string, DraftId[]>();
   const looseDrafts = draftIds.filter((id) => {
@@ -1748,6 +1748,43 @@ export default function Sidebar({
       ...(state ? { state } : {}),
     });
   };
+
+  const discardDraft = useStableCallback((draftId: DraftId) => {
+    const session = useComposerDraftStore.getState().getDraftSession(draftId);
+    if (!session || session.promotedTo) return;
+    if (routeDraftIdForRows !== draftId) {
+      discardComposerDraft(draftId);
+      return;
+    }
+    // Leaving a missing draft normally opens another blank one. Navigate first so closing
+    // the active row actually closes it, even in a project without any threads.
+    const candidates = [...threadByKey.values()];
+    const sameProject = candidates.filter(
+      (thread) =>
+        thread.environmentId === session.environmentId && thread.projectId === session.projectId,
+    );
+    const next =
+      sameProject.find((thread) => thread.group?.id === session.group?.id) ??
+      sameProject[0] ??
+      candidates[0];
+    const leaving = next
+      ? router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(next.environmentId, next.id)),
+          replace: true,
+        })
+      : router.navigate({ to: "/", search: { closedDraft: true }, replace: true });
+    void leaving.then(() => {
+      const current = useComposerDraftStore.getState().getDraftSession(draftId);
+      if (
+        current &&
+        !current.promotedTo &&
+        router.state.location.pathname !== `/draft/${draftId}`
+      ) {
+        discardComposerDraft(draftId);
+      }
+    });
+  });
 
   const handleFileDrop = async (target: ScopedThreadRef | DraftId, files: File[]) => {
     const location =
@@ -3396,9 +3433,7 @@ export default function Sidebar({
             if (session.branch) copyBranchToClipboard(session.branch, { branch: session.branch });
             return;
           case "discard": {
-            // The menu may outlive draft promotion; discarding then would strand the send.
-            const current = useComposerDraftStore.getState().getDraftSession(draftId);
-            if (current && !current.promotedTo) discardComposerDraft(draftId);
+            discardDraft(draftId);
             return;
           }
         }
@@ -4278,6 +4313,7 @@ export default function Sidebar({
                         projectDisplayNameByKey={projectDisplayNameByKey}
                         routeDraftId={routeDraftIdForRows}
                         layout={rowLayout}
+                        onDiscardDraft={discardDraft}
                         onNavigateToDraft={navigateToDraft}
                         onDraftContextMenu={handleDraftContextMenu}
                         onFileDropDraft={handleFileDrop}

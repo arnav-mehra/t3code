@@ -5,6 +5,8 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   DEFAULT_SERVER_SETTINGS,
+  resolveProjectProviderInstanceEnabled,
+  isProviderAvailable,
   type ScopedProjectRef,
   type T3ProjectFile,
   type ThreadGroup,
@@ -129,6 +131,8 @@ export function createNewThreadHandler(router: AnyRouter) {
     const targetServerSettings =
       environmentServerConfigs.get(projectRef.environmentId)?.settings ?? DEFAULT_SERVER_SETTINGS;
     const {
+      stickyActiveProvider,
+      stickyModelSelectionByProvider,
       getComposerDraft,
       getDraftSessionByLogicalProjectKey,
       getDraftSession,
@@ -184,19 +188,39 @@ export function createNewThreadHandler(router: AnyRouter) {
       project?.id ?? null,
       project,
     );
-    const configuredDefaultModelSelection = projectSettings.settings.defaultModelSelection ?? null;
+    // Reading an older thread shouldn't change the model picked for the next conversation.
+    const providers = environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [];
+    const lastPick = stickyActiveProvider
+      ? stickyModelSelectionByProvider[stickyActiveProvider]
+      : null;
+    const provider =
+      lastPick && providers.find((entry) => entry.instanceId === lastPick.instanceId);
+    const configuredDefaultModelSelection =
+      lastPick &&
+      provider?.enabled &&
+      provider.installed &&
+      isProviderAvailable(provider) &&
+      provider.auth.status !== "unauthenticated" &&
+      provider.models.some((model) => model.slug === lastPick.model) &&
+      resolveProjectProviderInstanceEnabled(
+        targetServerSettings,
+        projectRef.projectId,
+        lastPick.instanceId,
+      )
+        ? lastPick
+        : (projectSettings.settings.defaultModelSelection ?? null);
     const fallbackResolution = resolveNewThreadModelSelection({
       defaultSelection:
         configuredDefaultModelSelection ??
-        (carryModelSelection || useComposerDraftStore.getState().stickyActiveProvider !== null
+        (carryModelSelection || stickyActiveProvider !== null
           ? null
           : resolveProjectDefaultProviderModelSelection(
-              environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+              providers,
               targetServerSettings,
               projectRef.projectId,
             )),
       fallbackSelection: targetServerSettings.fallbackModelSelection ?? null,
-      providers: environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+      providers,
       settings: targetServerSettings,
       projectId: projectRef.projectId,
       now: Date.now(),
@@ -290,6 +314,32 @@ export function createNewThreadHandler(router: AnyRouter) {
         : null;
     if (storedDraftThreadRef && reusableStoredDraftThread === null) {
       markPromotedDraftThreadByRef(storedDraftThreadRef);
+    }
+    // A normal New Thread resumes the user's composition without reapplying defaults.
+    // A link, workspace override or different checkout must never take over that content.
+    if (
+      reusableStoredDraftThread &&
+      reusableStoredDraftThread.environmentId === projectRef.environmentId &&
+      reusableStoredDraftThread.projectId === projectRef.projectId &&
+      options?.prompt === undefined &&
+      !hasBranchOption &&
+      !hasWorktreePathOption &&
+      !hasEnvModeOption &&
+      !hasStartFromOriginOption &&
+      (hasContent(reusableStoredDraftThread.draftId) ||
+        hasExplicitComposerModelSelection(getComposerDraft(reusableStoredDraftThread.draftId)))
+    ) {
+      const { draftId, threadId } = reusableStoredDraftThread;
+      if (currentRouteTarget?.kind === "draft" && currentRouteTarget.draftId === draftId) {
+        return Promise.resolve({ draftId, threadId });
+      }
+      return router
+        .navigate({
+          to: "/draft/$draftId",
+          params: { draftId },
+          replace: options?.replace ?? false,
+        })
+        .then(() => ({ draftId, threadId }));
     }
     const emptyStoredDraftThread =
       reusableStoredDraftThread && !hasContent(reusableStoredDraftThread.draftId)

@@ -21,6 +21,7 @@ const testState = vi.hoisted(() => {
     defaultRuntimeMode: "full-access" as RuntimeMode,
   };
   let storedDraft: {
+    readonly projectId: string;
     readonly draftId: string;
     readonly environmentId: string;
     readonly promotedTo: null;
@@ -178,8 +179,8 @@ vi.mock("@effect/atom-react", () => ({
 vi.mock("@t3tools/client-runtime/environment", () => ({
   scopedProjectKey: (ref: { environmentId: string; projectId: string }) =>
     `${ref.environmentId}:${ref.projectId}`,
-  scopeProjectRef: (environmentId: string, projectId: string) => ({ environmentId, projectId }),
   scopeThreadRef: (environmentId: string, threadId: string) => ({ environmentId, threadId }),
+  scopeProjectRef: (environmentId: string, projectId: string) => ({ environmentId, projectId }),
 }));
 vi.mock("@t3tools/shared/projectSettings", () => ({
   resolveProjectSettings: (
@@ -220,7 +221,7 @@ vi.mock("../composerDraftStore", () => {
     getState: () => testState.draftStore,
   });
   return {
-    composerDraftHasUserContent: () => false,
+    composerDraftHasUserContent: (draft: { draftId: string }) => draft.draftId === "written",
     markPromotedDraftThreadByRef: vi.fn(),
     useComposerDraftStore,
   };
@@ -287,6 +288,7 @@ describe.each([
     "reusable",
     {
       draftId: "draft-existing",
+      projectId: "project-remote",
       environmentId: "environment-ssh",
       promotedTo: null,
       threadId: "thread-existing",
@@ -325,6 +327,20 @@ describe.each([
 });
 
 describe("useNewThreadHandler", () => {
+  it.each(["written", "model-only"])(
+    "resumes %s drafts without resetting model or workspace",
+    async (draftId) => {
+      const projectRef = { environmentId: "environment-ssh", projectId: "project-remote" };
+      testState.reset({ ...projectRef, draftId, threadId: "thread", promotedTo: null });
+      if (draftId === "model-only") testState.pickModelInDraft();
+      const opened = await useNewThreadHandler()(projectRef as never);
+      expect(opened?.draftId).toBe(draftId);
+      expect(testState.router.state.location.href).toBe(`/draft/${draftId}`);
+      expect(testState.draftStore.applyStickyState).not.toHaveBeenCalled();
+      expect(testState.draftStore.setDraftThreadContext).not.toHaveBeenCalled();
+      expect(testState.draftStore.setModelSelection).not.toHaveBeenCalled();
+    },
+  );
   it("seeds the prompt into the empty draft that is already open", async () => {
     testState.reset(null);
     testState.openEmptyDraft("draft-open");
