@@ -16,6 +16,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as Electron from "electron";
 
@@ -147,6 +148,62 @@ const layerElectron = Layer.mergeAll(
   DesktopIpc.layer(Electron.ipcMain).pipe(Layer.provide(ElectronWindow.layer)),
 );
 
+// This assertion belongs to the desktop process, independent of windows and remote servers.
+const desktopClientSettings = Layer.effect(
+  DesktopClientSettings.DesktopClientSettings,
+  Effect.gen(function* () {
+    const settings = yield* DesktopClientSettings.make;
+    // A local macOS preference can opt this Mac in before the first launch. Once the
+    // client saves its settings, the normal switch owns the preference.
+    const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
+    const localOptIn = () =>
+      platform === "darwin" &&
+      Electron.systemPreferences.getUserDefault("KeepAwakeWhileOpen", "boolean");
+    const get = settings.get.pipe(
+      Effect.map((saved) =>
+        localOptIn()
+          ? Option.map(saved, (value) => ({ ...value, keepAwakeWhileOpen: true }))
+          : saved,
+      ),
+    );
+    let blocker: number | undefined;
+    let written = false;
+    const configure = (enabled: boolean) =>
+      Effect.sync(() => {
+        if (enabled && blocker === undefined) {
+          blocker = Electron.powerSaveBlocker.start("prevent-app-suspension");
+        } else if (!enabled && blocker !== undefined) {
+          Electron.powerSaveBlocker.stop(blocker);
+          blocker = undefined;
+        }
+      });
+    yield* Effect.addFinalizer(() => configure(false));
+    const app = yield* ElectronApp.ElectronApp;
+    yield* Effect.forkScoped(
+      app.whenReady.pipe(
+        Effect.andThen(get),
+        Effect.flatMap((saved) =>
+          !written && Option.isSome(saved)
+            ? configure(saved.value.keepAwakeWhileOpen)
+            : Effect.void,
+        ),
+        Effect.catch((error) =>
+          Effect.logWarning("Could not restore the desktop sleep preference", error),
+        ),
+      ),
+    );
+    return DesktopClientSettings.DesktopClientSettings.of({
+      get,
+      set: Effect.fn("desktop.saveClientPreferences")(function* (value) {
+        yield* settings.set(value);
+        if (localOptIn()) Electron.systemPreferences.removeUserDefault("KeepAwakeWhileOpen");
+        written = true;
+        yield* configure(value.keepAwakeWhileOpen);
+      }),
+    });
+  }),
+);
+
 const layerDesktopFoundation = Layer.mergeAll(
   MacPermissions.layer,
   DesktopManagedPolicy.layer,
@@ -154,7 +211,7 @@ const layerDesktopFoundation = Layer.mergeAll(
   DesktopShutdown.layer,
   DesktopLegacyLocalStorage.layer,
   DesktopAppSettings.layer,
-  DesktopClientSettings.layer,
+  desktopClientSettings,
   DesktopConnectionCatalogStore.layer.pipe(Layer.provideMerge(DesktopSavedEnvironments.layer)),
   DesktopAssets.layer,
   DesktopPrimaryPaste.layer,

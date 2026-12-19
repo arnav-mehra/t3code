@@ -627,6 +627,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Continue threads after restarts`]
       : []),
     ...(isBackgroundActivityDirty ? [gt`Background activity`] : []),
+    ...(isElectron && settings.keepAwakeWhileOpen ? [gt`Keep awake while T3 Code is open`] : []),
     ...(settings.keepAwakeWhileAgentsWork !== DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork
       ? [gt`Keep awake while agents work`]
       : []),
@@ -763,6 +764,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
+      keepAwakeWhileOpen: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileOpen,
       keepAwakeWhileAgentsWork: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork,
       backgroundActivityProfile: DEFAULT_UNIFIED_SETTINGS.backgroundActivityProfile,
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
@@ -2643,6 +2645,33 @@ export function MaintenanceSettingsPanel() {
             />
           }
         />
+        {isElectron ? (
+          <SettingsRow
+            {...setting("keep-awake-while-open")}
+            description={gt`Prevent this computer from sleeping while T3 Code is open, even when agents are idle. The display can turn off. Closing the lid still allows sleep.`}
+            resetAction={
+              settings.keepAwakeWhileOpen ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset keep awake while T3 Code is open to default`}
+                  onClick={() =>
+                    updateSettings({
+                      keepAwakeWhileOpen: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileOpen,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <Switch
+                checked={settings.keepAwakeWhileOpen}
+                onCheckedChange={(checked) =>
+                  updateSettings({ keepAwakeWhileOpen: Boolean(checked) })
+                }
+                aria-label={gt`Keep awake while T3 Code is open`}
+              />
+            }
+          />
+        ) : null}
       </SettingsSection>
 
       <StorageCleanupSections />

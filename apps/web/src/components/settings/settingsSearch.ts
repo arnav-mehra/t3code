@@ -1006,6 +1006,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "keep-awake-while-open",
+    title: msg("Keep awake while T3 Code is open"),
+    to: "/settings/maintenance",
+    desktopOnly: true,
+    searchTerms: [msg("caffeinate sleep prevent stay awake power laptop lid inhibit")],
+  },
+  {
     id: "keep-awake-while-agents-work",
     title: msg("Keep awake while agents work"),
     to: "/settings/maintenance",
