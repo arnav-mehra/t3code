@@ -1494,6 +1494,20 @@ describe("sidebar thread group collapse", () => {
     }
     expect(drafts.getDraftSession(draftId)?.group?.id).toBe("layout-group");
     expect(heading.closest("li")?.nextElementSibling?.textContent).toContain("Unsent prompt");
+    const moved = screen.container.querySelector<HTMLElement>('[data-testid="sidebar-draft-row"]')!;
+    const last = Array.from(
+      screen.container.querySelectorAll<HTMLElement>('[data-testid="sidebar-row-outline"]'),
+    ).at(-1)!;
+    const transfer = new DataTransfer();
+    for (const type of ["dragstart", "dragover", "drop"]) {
+      await act(() => {
+        (type === "dragstart" ? moved : last).dispatchEvent(
+          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),
+        );
+      });
+    }
+    expect(drafts.getDraftSession(draftId)?.groupAtEnd).toBe(true);
+    expect(last.closest("li")?.nextElementSibling?.textContent).toContain("Unsent prompt");
   });
 
   it("uses a custom card layout inside a group and restores the compact row on reset", async () => {

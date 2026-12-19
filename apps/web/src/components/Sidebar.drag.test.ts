@@ -106,6 +106,49 @@ describe("sidebar collision detection", () => {
     } satisfies Parameters<CollisionDetection>[0];
   }
 
+  it("uses the pointer over the lower half of the last row to append from below", () => {
+    const items: SidebarListItem[] = [
+      pinnedHeader,
+      divider,
+      { kind: "group", key: "heading", group: "G", section: "active" },
+      { kind: "thread", key: "last", group: "G", section: "active" },
+      thread("source", "active"),
+      settledHeader,
+    ];
+    const { rects, overIndex } = layout(items, "source", "last");
+    const last = rects[overIndex]!;
+    const detect = createSidebarCollisionDetection(() => true, { items });
+    const args = {
+      ...collisionArgs(),
+      collisionRect: last,
+      droppableContainers: items.map((item, i) => ({
+        ...collisionArgs().droppableContainers[0]!,
+        id: sidebarListItemId(item),
+        key: sidebarListItemId(item),
+        rect: { current: rects[i]! },
+      })),
+      droppableRects: new Map(items.map((item, i) => [sidebarListItemId(item), rects[i]!])),
+    };
+    expect(detect({ ...args, pointerCoordinates: { x: 30, y: last.top + 2 } })).toEqual([
+      { id: "last" },
+    ]);
+    expect(detect({ ...args, pointerCoordinates: { x: 30, y: last.bottom - 2 } })).toEqual([
+      { id: "last", data: { append: true } },
+    ]);
+    expect(resolveSidebarDropTarget(items, "source", "last", true)).toMatchObject({
+      group: "G",
+      activeOrder: ["last", "source"],
+      bounds: { before: "last", after: null },
+    });
+    expect(
+      resolveSidebarDropTarget(
+        [pinnedHeader, thread("source", "pinned"), divider, ...items.slice(2, 4), settledHeader],
+        "source",
+        "last",
+      ),
+    ).toMatchObject({ group: "G", activeOrder: ["last", "source"] });
+  });
+
   // regression: a group taller than the rows above it could not reach the first slot, because
   // the label clamp stops its heading before the middle of the block gets near the first row.
   it("moves a group by its leading edge and skips its own members", () => {

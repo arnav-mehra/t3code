@@ -653,11 +653,19 @@ describe("Working shelf (beta)", () => {
         },
         { name: "under a heading", drag: "a", over: "g1", group: "G", order: "a g1 g2" },
         { name: "between members", drag: "a", over: "g2", group: "G", order: "g1 a g2" },
+        {
+          name: "at the bottom from below",
+          drag: "a",
+          over: "g2",
+          append: true,
+          group: "G",
+          order: "g1 g2 a h1",
+        },
         { name: "out of its group", drag: "g2", over: "b", group: null, order: "b g2 c" },
         { name: "last in its own group", drag: "g1", over: "g2", group: "G", order: "g2 g1 h1" },
         { name: "on a collapsed heading", drag: "c", over: "heading:H", group: "H", order: "c h1" },
-      ])("a thread dropped $name ends in group $group", ({ drag, over, group, order }) => {
-        const target = resolveSidebarDropTarget(grouped, drag, over)!;
+      ])("a thread dropped $name ends in group $group", ({ drag, over, group, order, append }) => {
+        const target = resolveSidebarDropTarget(grouped, drag, over, append)!;
         expect(target.group).toBe(group);
         expect(target.activeOrder.join(" ")).toContain(order);
         const plan = planSidebarThreadDrop({

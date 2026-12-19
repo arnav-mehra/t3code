@@ -290,15 +290,15 @@ const hiddenIn = (item: SidebarListItem | undefined, group: string) =>
   item?.kind === "thread" && item.group === group && item.hidden === true;
 
 /**
- * Where a drag over `overId` puts the dragged row. A thread dropped under a group's heading or
- * between its members joins the group; dropped anywhere else in Pinned or Active, it leaves its
- * group. A heading moves with its members, within its section and never into another group.
+ * A thread joins a group under its heading, between members, or after its last visible
+ * member when expanded. A heading moves with its members within its section.
  * In Active, groups list above ungrouped threads, so a drop across that line returns null.
  */
 export function resolveSidebarDropTarget(
   items: readonly SidebarListItem[],
   activeKey: string,
   overId: string,
+  append = false,
 ): SidebarDropTarget | null {
   const activeIndex = items.findIndex((item) => sidebarListItemId(item) === activeKey);
   const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
@@ -325,6 +325,8 @@ export function resolveSidebarDropTarget(
     // Enter the destination group from below too. Keep the exit slot above a row's own open group.
     if (active.group !== over.group || over.collapsed || !inGroup(items[overIndex + 1], over.group))
       at += 1;
+  } else if (over.kind === "thread" && over.group !== undefined && append && !down) {
+    at += 1;
   } else if (down && over.kind === "thread" && over.group !== undefined) {
     // Below a collapsed group's visible row, the drop lands past the rows it hides.
     while (hiddenIn(rest[at], over.group)) at += 1;
@@ -358,6 +360,19 @@ export function resolveSidebarDropTarget(
   const before = moved[at - 1];
   const after = moved[at + block.length];
   const own = active.kind === "group" ? active.group : (active.group ?? null);
+  // The gap after an expanded group's last row belongs to that group when targeting the row.
+  const atEnd =
+    before === over &&
+    over.kind === "thread" &&
+    over.group !== undefined &&
+    !inGroup(after, over.group) &&
+    !items.some(
+      (item) =>
+        item.kind === "group" &&
+        item.section === section &&
+        item.group === over.group &&
+        item.collapsed,
+    );
   const group =
     active.kind === "group" || section === "settled" || overIndex === activeIndex
       ? own
@@ -365,7 +380,7 @@ export function resolveSidebarDropTarget(
         ? before.group
         : before?.kind === "thread" &&
             before.group !== undefined &&
-            (inGroup(after, before.group) || before.group === own)
+            (atEnd || inGroup(after, before.group) || before.group === own)
           ? before.group
           : null;
   if (active.section === "working" && group === null) return null;

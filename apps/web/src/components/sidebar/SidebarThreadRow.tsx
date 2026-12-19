@@ -886,6 +886,7 @@ type SidebarThreadRowProps = {
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
+  onDraftAppend?: (() => void) | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
   followsGroupDrag?: boolean | undefined;
   /** While this row is dragged: whether the drop puts it in a group. Null when it is not dragged. */
@@ -1881,6 +1882,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     // A dragged row sits at the depth the drop gives it.
     (props.dragInGroup ?? grouped) && "ps-5",
     grouped && "relative",
+    props.onDraftAppend &&
+      "after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-primary after:pointer-events-none",
     // A thread dragged on its own can land in another group, so it drops its tint.
     grouped &&
       props.groupTint &&
@@ -1956,6 +1959,26 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               role="button"
               tabIndex={0}
               data-sidebar-row={threadKey}
+              onDragOver={
+                props.onDraftAppend
+                  ? (event) => {
+                      if (!event.dataTransfer.types.includes("application/x-t3-sidebar-draft"))
+                        return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                    }
+                  : undefined
+              }
+              onDrop={
+                props.onDraftAppend
+                  ? (event) => {
+                      if (!event.dataTransfer.types.includes("application/x-t3-sidebar-draft"))
+                        return;
+                      event.preventDefault();
+                      props.onDraftAppend?.();
+                    }
+                  : undefined
+              }
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               aria-current={accessibility.current}

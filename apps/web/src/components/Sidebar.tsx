@@ -17,6 +17,7 @@ import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import {
   DndContext,
+  useDndContext,
   useSensor,
   useSensors,
   type AutoScrollOptions,
@@ -380,15 +381,17 @@ function SidebarSortableContext({
   routeThreadKey,
   snoozedThreadCount,
 }: Required<
-  Omit<Parameters<typeof createSidebarSortingStrategy>[0], "cardHeight" | "slimHeight">
+  Omit<Parameters<typeof createSidebarSortingStrategy>[0], "cardHeight" | "slimHeight" | "append">
 > & {
   dragging: boolean;
   children: ReactNode;
 }) {
+  const { collisions } = useDndContext();
   const strategy = dragging
     ? createSidebarSortingStrategy({
         items,
         enabled,
+        append: collisions?.[0]?.data?.append === true,
         settledOrder,
         settledExpanded,
         settledVisibleCount,
@@ -1651,26 +1654,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     excludedEnvironmentIds,
     draftGroups.size > 0,
   );
-  const draftsByHeading = new Map<string, DraftId[]>();
+  const draftsAfterRow = new Map<string, DraftId[]>();
   const looseDrafts = draftIds.filter((id) => {
     const group = draftSessions[id]?.group;
     const heading = group && draftGroups.get(group.id);
     if (!heading) return true;
     if (!heading.collapsed || id === routeDraftIdForRows) {
-      const ids = draftsByHeading.get(heading.id) ?? [];
+      const anchor =
+        draftSessions[id]?.groupAtEnd && !heading.collapsed
+          ? threadShellKey(heading.members.at(-1)!)
+          : heading.id;
+      const ids = draftsAfterRow.get(anchor) ?? [];
       ids.push(id);
-      draftsByHeading.set(heading.id, ids);
+      draftsAfterRow.set(anchor, ids);
     }
     return false;
   });
-  const dropDraft = (id: DraftId, group: ThreadGroup) => {
+  const dropDraft = (id: DraftId, group: ThreadGroup, groupAtEnd = false) => {
     setDraggedDraft(null);
     const store = useComposerDraftStore.getState();
     const draft = store.getDraftSession(id);
     if (
       !draft ||
       draft.promotedTo != null ||
-      draft.group?.id === group.id ||
+      (draft.group?.id === group.id && Boolean(draft.groupAtEnd) === groupAtEnd) ||
       !readEnvironmentThreadGroupsEnabled(draft.environmentId)
     )
       return;
@@ -1678,21 +1685,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       draft.logicalProjectKey,
       scopeProjectRef(draft.environmentId, draft.projectId),
       id,
-      { group },
+      { group, groupAtEnd },
     );
   };
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = showThreadList
-    ? [...looseDrafts, ...[...draftsByHeading.values()].flat()]
+    ? [...looseDrafts, ...[...draftsAfterRow.values()].flat()]
     : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
   const orderedRowKeys = showThreadList ? looseDrafts.map((id) => `draft:${id}`) : [];
   for (const key of allOrderedThreadKeys) {
     const outline = outlines.get(key);
     if (showThreadList && outline && threadShellKey(outline.members[0]!) === key) {
-      for (const id of draftsByHeading.get(outline.id) ?? []) orderedRowKeys.push(`draft:${id}`);
+      for (const id of draftsAfterRow.get(outline.id) ?? []) orderedRowKeys.push(`draft:${id}`);
     }
     if (!outline?.collapsed || key === routeRowThreadKey) orderedRowKeys.push(key);
+    if (showThreadList)
+      for (const id of draftsAfterRow.get(key) ?? []) orderedRowKeys.push(`draft:${id}`);
   }
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
@@ -2646,7 +2655,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   }, [listMotionPass, shelfLayoutKey]);
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
-      ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
+      ? resolveSidebarDropTarget(
+          sidebarListItems,
+          String(event.active.id),
+          String(event.over.id),
+          event.collisions?.[0]?.data?.append === true,
+        )
       : null;
     const targetSection = target?.section ?? null;
     const targetGroup = target?.group ?? null;
@@ -2682,8 +2696,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const draggedKey = dragState?.activeKey;
   const dragActivationY = dragState?.activationY;
   // What dropping the dragged row on `overId` does. Null when the drop changes nothing.
-  const planDrop = (activeKey: string, overId: string) => {
-    const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
+  const planDrop = (activeKey: string, overId: string, append = false) => {
+    const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId, append);
     if (target === null) return null;
     const outline = groupOutlines.get(activeKey);
     if (outline) {
@@ -2774,7 +2788,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const dndCollisionDetection =
     draggedKey === undefined
       ? createSidebarCollisionDetection(() => true)
-      : createSidebarCollisionDetection((id) => planDrop(draggedKey, id) !== null, {
+      : createSidebarCollisionDetection((id, append) => planDrop(draggedKey, id, append) !== null, {
           items: sidebarListItems,
           activationY: dragActivationY ?? null,
         });
@@ -2782,7 +2796,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (projectFolders !== null) return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
-    const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
+    const planned =
+      overId === undefined
+        ? null
+        : planDrop(
+            String(event.active.id),
+            String(overId),
+            event.collisions?.[0]?.data?.append === true,
+          );
     if (planned === null) return;
     const { plan, target, thread: activeThread, group } = planned;
     const activeKey = threadShellKey(activeThread);
@@ -4130,6 +4151,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           thread={thread}
                           variant={rowVariant}
+                          onDraftAppend={
+                            draggedDraft &&
+                            outline &&
+                            !outline.collapsed &&
+                            draftGroups.get(outline.group.id) === outline &&
+                            outline.members.at(-1) === thread
+                              ? () => dropDraft(draggedDraft, outline.group, true)
+                              : undefined
+                          }
                           lastInGroup={
                             outline?.collapsed === true || outline?.members.at(-1) === thread
                           }
@@ -4341,7 +4371,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }}
                           />,
                         );
-                        const groupedDrafts = draftsByHeading.get(outline.id);
+                        const groupedDrafts = draftsAfterRow.get(outline.id);
                         if (groupedDrafts)
                           items.push(renderDrafts(groupedDrafts, "drafts:" + outline.id));
                         continue;
@@ -4351,6 +4381,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         if (projectFolders !== null && item.section === "active") continue;
                         if (!item.hidden)
                           items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                        const tailDrafts = draftsAfterRow.get(item.key);
+                        if (tailDrafts) items.push(renderDrafts(tailDrafts, "drafts:" + item.key));
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {

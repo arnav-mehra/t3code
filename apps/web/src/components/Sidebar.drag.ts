@@ -103,7 +103,7 @@ export function restrictCarriedRowsToScrollContent(
 }
 
 export function createSidebarCollisionDetection(
-  isValidTarget: (id: string) => boolean,
+  isValidTarget: (id: string, append?: boolean) => boolean,
   options: {
     items?: readonly SidebarListItem[];
     activationY?: number | null;
@@ -115,6 +115,20 @@ export function createSidebarCollisionDetection(
   const divider = items?.findIndex((item) => sidebarListItemId(item) === dividerId) ?? -1;
   const shelf = items?.findIndex(isShelfHeader) ?? -1;
   const shelfId = items && shelf >= 0 ? sidebarListItemId(items[shelf]!) : null;
+  const tails =
+    items
+      ?.filter((item, index) => {
+        if (
+          item.kind !== "thread" ||
+          !item.group ||
+          item.hidden ||
+          (item.section !== "active" && item.section !== "pinned")
+        )
+          return false;
+        const next = items[index + 1];
+        return next?.kind !== "thread" || next.group !== item.group;
+      })
+      .map(sidebarListItemId) ?? [];
   let previousY = activationY;
   let previousTop: number | undefined;
   let section: "pinned" | "active" | undefined;
@@ -135,6 +149,20 @@ export function createSidebarCollisionDetection(
     };
     if (items && source?.kind === "group")
       return [{ id: groupDragOver(items, source, args, valid) }];
+    // The center of a dragged card can be well outside the compact row under the pointer.
+    if (pointer && source?.kind === "thread") {
+      for (const id of tails) {
+        const rect = rects.get(id);
+        if (
+          !rect ||
+          id === active.id ||
+          pointer.y < rect.top + rect.height / 2 ||
+          pointer.y > rect.bottom + 1
+        )
+          continue;
+        if (isValidTarget(id, true)) return [{ id, data: { append: true } }];
+      }
+    }
     if (items && pointer && boundary && source && divider >= 0) {
       section ??= source.section === "pinned" ? "pinned" : "active";
       // Scroll moves the pointer through the list too. Opening a gap moves only the label.
@@ -180,6 +208,7 @@ export function createSidebarCollisionDetection(
 export function createSidebarSortingStrategy(input: {
   items: readonly SidebarListItem[];
   enabled?: boolean;
+  append?: boolean;
   settledOrder: readonly string[];
   settledExpanded: boolean;
   settledVisibleCount?: number;
@@ -198,7 +227,12 @@ export function createSidebarSortingStrategy(input: {
     const active = items[activeIndex];
     const over = items[overIndex] ?? active;
     if (!active || active.kind === "marker" || !over || !rects[0]) return [];
-    const target = resolveSidebarDropTarget(items, active.key, sidebarListItemId(over));
+    const target = resolveSidebarDropTarget(
+      items,
+      active.key,
+      sidebarListItemId(over),
+      input.append,
+    );
     if (!target) return [];
     // A heading drags its members with it.
     const block: Row[] = [active];
