@@ -430,8 +430,17 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
-  const [dot, setDot] = useState<"unmounted" | "hidden" | "shown">("unmounted");
-  const toggleDot = () => setDot((current) => (current === "shown" ? "hidden" : "shown"));
+  const router = useRouter();
+  const dotOpen = useLocation({ select: (location) => location.pathname === "/dot" });
+  const [dotMounted, setDotMounted] = useState(dotOpen);
+  const openDot = () => {
+    setDotMounted(true);
+    void router.navigate({ to: "/dot" });
+  };
+  const closeDot = () => {
+    if (router.history.canGoBack()) router.history.back();
+    else void router.navigate({ to: "/", replace: true });
+  };
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -511,7 +520,9 @@ export function AppSidebarLayout({
               <ThreadSidebar
                 routeReveal={sidebarRouteReveal}
                 dotButton={
-                  isElectron ? <DotButton open={dot === "shown"} toggle={toggleDot} /> : null
+                  isElectron ? (
+                    <DotButton open={dotOpen} toggle={dotOpen ? closeDot : openDot} />
+                  ) : null
                 }
               />
               <SidebarRail onDoubleClick={resetSidebarWidth} />
@@ -519,11 +530,8 @@ export function AppSidebarLayout({
           </>
         ) : null}
         {children}
-        {dot !== "unmounted" ? (
-          <DotPanel
-            visible={showSidebar && dot === "shown" && !renderedPathname.startsWith("/settings")}
-            close={() => setDot("hidden")}
-          />
+        {isElectron && (dotMounted || dotOpen) ? (
+          <DotPanel visible={dotOpen} close={closeDot} />
         ) : null}
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />

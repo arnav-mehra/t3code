@@ -3871,6 +3871,7 @@ export default function Sidebar({
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {dotButton}
           </SidebarGroup>
         }
       >
@@ -4601,7 +4602,6 @@ export default function Sidebar({
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      {dotButton}
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

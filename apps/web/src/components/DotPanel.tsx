@@ -1,34 +1,37 @@
 import { useGT } from "gt-react";
-import { ExternalLinkIcon, Maximize2Icon, Minimize2Icon, RotateCwIcon, XIcon } from "lucide-react";
+import { ExternalLinkIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { ensureLocalApi } from "../localApi";
 import { cn } from "../lib/utils";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { WorkspacePageHeader } from "./WorkspacePageHeader";
+import { SidebarInset, SidebarMenuButton, useSidebar } from "./ui/sidebar";
 import { Button } from "./ui/button";
 
 const home = "https://chatgpt.com/dots";
 const name = "ChatGPT Dot";
 
 export function DotButton({ open, toggle }: { open: boolean; toggle: () => void }) {
+  const { setOpenMobile } = useSidebar();
   return (
-    <button
+    <SidebarMenuButton
+      isActive={open}
       type="button"
       aria-pressed={open}
-      onClick={toggle}
-      className={cn(
-        "mx-2 flex h-8 shrink-0 items-center gap-2.5 rounded-md px-2 text-sm text-sidebar-foreground hover:bg-sidebar-row-hover",
-        open && "bg-sidebar-row-hover",
-      )}
+      onClick={() => {
+        setOpenMobile(false);
+        toggle();
+      }}
+      className="mt-1"
     >
       <span aria-hidden className="size-3 rounded-full bg-linear-to-br from-info to-primary" />
       {name}
-    </button>
+    </SidebarMenuButton>
   );
 }
 
 export function DotPanel({ visible, close }: { visible: boolean; close: () => void }) {
   const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
   const [source, setSource] = useState(home);
   const [generation, setGeneration] = useState(0);
   const [origin, setOrigin] = useState(new URL(home).origin);
@@ -44,44 +47,17 @@ export function DotPanel({ visible, close }: { visible: boolean; close: () => vo
   const actions = [
     { label: gt`Reload`, icon: RotateCwIcon, run: reload },
     { label: gt`Open in browser`, icon: ExternalLinkIcon, run: external },
-    {
-      label: expanded ? gt`Collapse ${{ name }}` : gt`Expand ${{ name }}`,
-      icon: expanded ? Minimize2Icon : Maximize2Icon,
-      run: () => setExpanded(!expanded),
-    },
-    {
-      label: gt`Close`,
-      icon: XIcon,
-      run: () => {
-        setExpanded(false);
-        close();
-      },
-    },
+    { label: gt`Close`, icon: XIcon, run: close },
   ];
   return (
-    <aside
-      aria-label={name}
-      className={cn(
-        "h-dvh min-w-0 shrink-0 flex-col border-l bg-background",
-        expanded
-          ? "fixed inset-0 z-40"
-          : "w-2/5 max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:w-full",
-        visible ? "flex" : "hidden",
-      )}
-    >
-      <header
-        className={cn(
-          "drag-region flex h-12 shrink-0 items-center gap-1 border-b px-2",
-          expanded ? "ps-24" : "ps-3 max-lg:ps-24",
-        )}
-      >
+    <SidebarInset aria-label={name} className={cn("h-dvh overflow-hidden", !visible && "hidden!")}>
+      <WorkspacePageHeader electron className="gap-1 border-b">
         <span className="truncate text-sm font-medium">{name}</span>
         <span className="mx-2 min-w-0 flex-1 truncate text-xs text-muted-foreground">{origin}</span>
         <Button
           size="sm"
           variant="ghost"
           onClick={() => {
-            setExpanded(true);
             load("https://chatgpt.com/auth/login?next=%2Fdots");
           }}
         >{gt`Sign in`}</Button>
@@ -102,7 +78,7 @@ export function DotPanel({ visible, close }: { visible: boolean; close: () => vo
             }
           />
         ))}
-      </header>
+      </WorkspacePageHeader>
       {failed ? (
         <div className="flex flex-1 items-center justify-center gap-2">
           <Button onClick={reload}>{gt`Retry`}</Button>
@@ -137,6 +113,6 @@ export function DotPanel({ visible, close }: { visible: boolean; close: () => vo
           }}
         />
       )}
-    </aside>
+    </SidebarInset>
   );
 }

@@ -59,6 +59,18 @@ import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 
 const DOT_PARTITION = "persist:t3code-chatgpt-dot";
+// Hide only ChatGPT's navigation. Leave the conversation, composer and tool panes alone.
+const DOT_CHAT_CSS = `
+  #stage-slideover-sidebar, #stage-sidebar-tiny-bar, #stage-sidebar,
+  [data-testid="open-sidebar-button"], [data-testid="close-sidebar-button"],
+  [data-testid="sidebar-open-button"], [data-testid="sidebar-close-button"] {
+    display: none !important;
+  }
+  :root, body, :has(> #stage-slideover-sidebar) {
+    --sidebar-width: 0px !important;
+    --sidebar-width-small: 0px !important;
+  }
+`;
 const DOT_HOME = "https://chatgpt.com/dots";
 
 const WINDOWS_TITLEBAR_HEIGHT = 40;
@@ -835,6 +847,12 @@ export const make = Effect.gen(function* () {
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents, true);
       if (contents.session === Electron.session.fromPartition(DOT_PARTITION)) {
+        contents.on("dom-ready", () => {
+          if (URL.parse(contents.getURL())?.origin !== "https://chatgpt.com") return;
+          void contents.insertCSS(DOT_CHAT_CSS, { cssOrigin: "user" }).catch(() => {
+            // A redirect can replace the document before the stylesheet is installed.
+          });
+        });
         contents.setWindowOpenHandler(openWebLink);
         contents.session.setPermissionRequestHandler((_guest, permission, respond) =>
           respond(permission === "fullscreen"),
