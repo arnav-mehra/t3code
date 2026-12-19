@@ -9107,6 +9107,7 @@
   "636ff2633ab8e813": "Använd det medföljande gränssnittet",
   "e1ee7933d7e81c9e": "Felrapport",
   "dc51ec5b41e61ba0": "Hem",
+  "aed763efb0a6d555": "Ny tråd",
   "a1c2e064ead9e88d": "Kunde inte starta en ny tråd",
   "c9f0735ef91f895b": "Projektet är fortfarande tillgängligt. Försök öppna utkastet igen.",
   "b3036052b23a9f21": "Kunde inte öppna länken",
@@ -23370,6 +23371,7 @@
   "aefb74928bd5de6a": "Markera som klar",
   "4412f47232ce48f8": "Lämna över",
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
+  "06d824749013e56a": "Ny tråd i gruppen",
   "41c31c6ea26aba37": "Organisera",
   "cdba86ce40c29852": "Lämna över",
   "1957ad8996a70911": [

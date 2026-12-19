@@ -9151,6 +9151,7 @@
   "636ff2633ab8e813": "Usar el frontend incluido",
   "e1ee7933d7e81c9e": "Informe de error",
   "dc51ec5b41e61ba0": "Inicio",
+  "aed763efb0a6d555": "Nuevo hilo",
   "a1c2e064ead9e88d": "No se pudo iniciar un hilo nuevo",
   "c9f0735ef91f895b": "El proyecto sigue disponible. Vuelve a intentar abrir el borrador.",
   "b3036052b23a9f21": "No se pudo abrir el enlace",
@@ -23533,6 +23534,7 @@
   "aefb74928bd5de6a": "Resolver",
   "4412f47232ce48f8": "Transferir",
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
+  "06d824749013e56a": "Nuevo hilo en el grupo",
   "41c31c6ea26aba37": "Organizar",
   "cdba86ce40c29852": "Transferir",
   "1957ad8996a70911": [

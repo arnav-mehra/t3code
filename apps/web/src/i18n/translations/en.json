@@ -9008,6 +9008,7 @@
   "636ff2633ab8e813": "Use bundled frontend",
   "e1ee7933d7e81c9e": "Error report",
   "dc51ec5b41e61ba0": "Home",
+  "aed763efb0a6d555": "New thread",
   "a1c2e064ead9e88d": "Couldn’t start a new thread",
   "c9f0735ef91f895b": "The project is still available. Try opening the draft again.",
   "b3036052b23a9f21": "Could not open the link",
@@ -23229,6 +23230,7 @@
   "aefb74928bd5de6a": "Settle",
   "4412f47232ce48f8": "Hand off",
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
+  "06d824749013e56a": "New thread in group",
   "41c31c6ea26aba37": "Organize",
   "cdba86ce40c29852": "Hand off",
   "1957ad8996a70911": [

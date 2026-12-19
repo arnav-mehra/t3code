@@ -9191,6 +9191,7 @@
   "636ff2633ab8e813": "Usar o frontend incluído",
   "e1ee7933d7e81c9e": "Relatório de erro",
   "dc51ec5b41e61ba0": "Início",
+  "aed763efb0a6d555": "Nova thread",
   "a1c2e064ead9e88d": "Não foi possível iniciar uma nova thread",
   "c9f0735ef91f895b": "O projeto continua disponível. Tente abrir o rascunho novamente.",
   "b3036052b23a9f21": "Não foi possível abrir o link",
@@ -23542,6 +23543,7 @@
   "aefb74928bd5de6a": "Concluir",
   "4412f47232ce48f8": "Transferir",
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
+  "06d824749013e56a": "Nova thread no grupo",
   "41c31c6ea26aba37": "Organizar",
   "cdba86ce40c29852": "Transferir",
   "1957ad8996a70911": [
