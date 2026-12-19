@@ -1014,7 +1014,13 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
-export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
+export default function Sidebar({
+  routeReveal,
+  dotButton,
+}: {
+  routeReveal: SidebarRouteReveal;
+  dotButton?: ReactNode;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
@@ -4595,6 +4601,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      {dotButton}
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

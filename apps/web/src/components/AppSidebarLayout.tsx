@@ -43,6 +43,7 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
+import { DotButton, DotPanel } from "./DotPanel";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -429,6 +430,8 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
+  const [dot, setDot] = useState<"unmounted" | "hidden" | "shown">("unmounted");
+  const toggleDot = () => setDot((current) => (current === "shown" ? "hidden" : "shown"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -505,12 +508,23 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              <ThreadSidebar
+                routeReveal={sidebarRouteReveal}
+                dotButton={
+                  isElectron ? <DotButton open={dot === "shown"} toggle={toggleDot} /> : null
+                }
+              />
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>
         ) : null}
         {children}
+        {dot !== "unmounted" ? (
+          <DotPanel
+            visible={showSidebar && dot === "shown" && !renderedPathname.startsWith("/settings")}
+            close={() => setDot("hidden")}
+          />
+        ) : null}
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} />

@@ -58,6 +58,9 @@ import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeade
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 
+const DOT_PARTITION = "persist:t3code-chatgpt-dot";
+const DOT_HOME = "https://chatgpt.com/dots";
+
 const WINDOWS_TITLEBAR_HEIGHT = 40;
 
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
@@ -660,6 +663,24 @@ export const make = Effect.gen(function* () {
       void trackHostComposition(window.webContents).catch(() => {});
     });
     window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+      if (params.partition === DOT_PARTITION) {
+        if (
+          params.src !== DOT_HOME &&
+          params.src !== "https://chatgpt.com/auth/login?next=%2Fdots"
+        ) {
+          event.preventDefault();
+          return;
+        }
+        // Dot is a private browsing session. Never attach the browser automation preload.
+        delete webPreferences.preload;
+        webPreferences.sandbox = true;
+        webPreferences.contextIsolation = true;
+        webPreferences.nodeIntegration = false;
+        webPreferences.nodeIntegrationInSubFrames = false;
+        webPreferences.webSecurity = true;
+        webPreferences.webviewTag = false;
+        return;
+      }
       if (
         typeof params.partition !== "string" ||
         !previewManager.isBrowserPartition(params.partition)
@@ -813,6 +834,16 @@ export const make = Effect.gen(function* () {
     installContextMenu(window, window.webContents);
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents, true);
+      if (contents.session === Electron.session.fromPartition(DOT_PARTITION)) {
+        contents.setWindowOpenHandler(openWebLink);
+        contents.session.setPermissionRequestHandler((_guest, permission, respond) =>
+          respond(permission === "fullscreen"),
+        );
+        contents.on("will-navigate", (event, url) => {
+          if (!url.startsWith("https://")) event.preventDefault();
+        });
+        return;
+      }
       void runPromise(previewManager.prepareWebview(contents));
     });
 

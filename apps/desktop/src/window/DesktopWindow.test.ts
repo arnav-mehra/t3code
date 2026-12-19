@@ -840,6 +840,26 @@ describe("DesktopWindow", () => {
             partition: "persist:t3code-preview-test",
           });
 
+          const dot: Electron.WebPreferences = { preload: "/other.cjs" };
+          willAttachWebview({ preventDefault: () => assert.fail("Dot should attach") }, dot, {
+            partition: "persist:t3code-chatgpt-dot",
+            src: "https://chatgpt.com/dots",
+          });
+          assert.isUndefined(dot.preload);
+          assert.isTrue(dot.sandbox);
+          assert.isTrue(dot.contextIsolation);
+          assert.isFalse(dot.nodeIntegration);
+          let rejected = false;
+          willAttachWebview(
+            {
+              preventDefault: () => {
+                rejected = true;
+              },
+            },
+            {},
+            { partition: "persist:t3code-chatgpt-dot", src: "https://example.org" },
+          );
+          assert.isTrue(rejected);
           assert.deepEqual(webPreferences.additionalArguments, expected);
           assert.isTrue(webPreferences.contextIsolation);
           assert.equal(webPreferences.zoomMode, "isolated");
