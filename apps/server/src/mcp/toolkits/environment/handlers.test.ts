@@ -103,6 +103,7 @@ const seedState = Layer.effectDiscard(
 
 const layerEnvironment = (
   overrides: {
+    readonly outside?: boolean;
     readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
     readonly settings?: Partial<ServerSettings>;
   } = {},
@@ -148,15 +149,18 @@ const layerEnvironment = (
         Layer.succeed(McpInvocationContext.McpInvocationContext, {
           environmentId,
           requestNamespace: "provider:preferences",
-          thread: {
-            threadId,
-            providerSessionId: "provider:preferences",
-            providerInstanceId: ProviderInstanceId.make("codex"),
-          },
+          thread: overrides.outside
+            ? undefined
+            : {
+                threadId,
+                providerSessionId: "provider:preferences",
+                providerInstanceId: ProviderInstanceId.make("codex"),
+              },
           client: undefined,
           capabilities: new Set(["orchestration" as const]),
           issuedAt: 0,
         }),
+        NativeTelemetryClient.layerTest(),
         HostResources.layer.pipe(
           Layer.provide(NativeTelemetryClient.layerTest()),
           Layer.provide(layerSignIn),
@@ -165,6 +169,16 @@ const layerEnvironment = (
     ),
   );
 };
+
+it.effect("t3_resource_usage refuses an outside credential even when called directly", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const result = yield* toolkit
+      .handle("t3_resource_usage", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(result.at(-1)?.result).toMatchObject({ code: "thread_credential_required" });
+  }).pipe(Effect.provide(layerEnvironment({ outside: true }))),
+);
 
 it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
   const ref = SecretRef.make("secret-ref:linear");

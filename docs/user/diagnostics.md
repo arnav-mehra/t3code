@@ -23,6 +23,14 @@ Open **Settings → Maintenance → Diagnostics** (select an environment) to ins
 
 On mobile, startup crashes from the last 7 days are recorded under **Settings → Diagnostics** for bug reports.
 
+## Check one thread’s CPU and memory
+
+Ask an agent in T3 Code to check its resource usage. The read-only `t3_resource_usage` tool samples the host and lists up to 25 processes belonging to the calling thread. Ask for a ten-second sample to see sustained load, or ask to sort by memory. The default is a one-second sample sorted by CPU.
+
+For a process or thread, 100% CPU means one busy core. For the whole machine, 100% means all cores are busy. Memory is summed resident memory, so shared pages can count more than once. Peaks are the highest readings observed during the sample.
+
+Shared agent runtimes and processes that leave the server’s process tree are excluded. Short-lived commands can finish between samples. A missing CPU reading means the tool couldn’t measure a change for that process.
+
 ## Inspect local trace files (`t3 trace`)
 
 Summarize latency, rates, interrupts, and failures from the server's rotated trace files directly from the host terminal:

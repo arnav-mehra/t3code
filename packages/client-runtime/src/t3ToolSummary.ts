@@ -1528,6 +1528,9 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "resource-usage":
+      label = resolve(msg("CPU and memory usage"));
+      break;
     case "environment-read": {
       const count = selected.length;
       label = done

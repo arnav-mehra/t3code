@@ -13,9 +13,10 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
+import * as NativeTelemetryClient from "../../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -82,6 +83,47 @@ const EnvironmentReadTool = Tool.make("t3_environment_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const Usage = {
+  cpuPercent: Schema.NullOr(Schema.Number),
+  averageCpuPercent: Schema.NullOr(Schema.Number),
+  memoryMiB: Schema.Number,
+  peakMemoryMiB: Schema.Number,
+};
+const ResourceUsageTool = Tool.make("t3_resource_usage", {
+  ...shared,
+  dependencies: [...shared.dependencies, NativeTelemetryClient.NativeTelemetryClient],
+  description:
+    "Check machine load and this thread's CPU and resident memory. Samples for 1 second or 10 with windowSeconds. Thread CPU uses 100% per core, machine CPU uses 100% for all cores. Shows the last interval, window average and sampled memory peak. Totals include all measured processes, listing the top 25. CPU may be partial when processes start or exit. Shared runtimes and detached processes outside the server tree are excluded. Null session means the monitor is unavailable.",
+  parameters: Schema.Struct({
+    windowSeconds: Schema.optionalKey(Schema.Literals([1, 10])),
+    sortBy: Schema.optionalKey(Schema.Literals(["cpu", "memory"])),
+  }),
+  success: Schema.Struct({
+    machine: Machine,
+    session: Schema.NullOr(
+      Schema.Struct({
+        ...Usage,
+        windowMs: Schema.Number,
+        processCount: Schema.Number,
+        missingCpuCount: Schema.Number,
+        incompleteAverage: Schema.Boolean,
+        truncated: Schema.Boolean,
+        processes: Schema.Array(
+          Schema.Struct({
+            ...Usage,
+            pid: Schema.Number,
+            ppid: Schema.Number,
+            name: Schema.String,
+            uptimeSeconds: Schema.Number,
+          }),
+        ),
+      }),
+    ),
+  }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const EnvironmentPreferencesTool = Tool.make("t3_environment_preferences_update", {
   ...shared,
   description:
@@ -152,6 +194,7 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
 }).annotate(Tool.Destructive, true);
 export const EnvironmentToolkit = Toolkit.make(
   EnvironmentReadTool,
+  ResourceUsageTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,
   McpServerUpdateTool,

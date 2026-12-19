@@ -302,7 +302,14 @@ function appendHistorySnapshot(
   if (ring.lastSequence !== undefined && event.sequence !== ring.lastSequence + 1) {
     return emptyHistoryRing(generation, "gap", 0);
   }
-  const { requestId: _requestId, ...snapshot } = event;
+  const { requestId: _requestId, ...rest } = event;
+  const snapshot =
+    _requestId === undefined
+      ? rest
+      : {
+          ...rest,
+          processes: rest.processes.map(({ threadMarker: _marker, ...sample }) => sample),
+        };
   const nowMs = snapshot.sampledAtUnixMs;
   // Mirrors HistoryRecorder: after a clock rollback, samples from the future are dropped.
   let retained =

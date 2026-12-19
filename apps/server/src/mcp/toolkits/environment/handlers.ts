@@ -12,6 +12,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
+import { readThreadUsage } from "../../../resourceTelemetry/ThreadResources.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
@@ -315,6 +316,18 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         preferences: preferences(current),
         machine: yield* machine,
       };
+    }),
+  ),
+  t3_resource_usage: McpToolAccess.readsAsCaller(({ windowSeconds, sortBy }) =>
+    Effect.gen(function* () {
+      const { scope } = yield* access;
+      const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "Resource usage");
+      const session = yield* readThreadUsage(
+        thread.threadId,
+        windowSeconds ?? 1,
+        sortBy ?? "cpu",
+      ).pipe(Effect.orElseSucceed(() => null));
+      return { machine: yield* machine, session };
     }),
   ),
   t3_environment_preferences_update: McpToolAccess.writesEnvironment((patch, check) =>

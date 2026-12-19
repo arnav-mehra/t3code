@@ -127,6 +127,7 @@ struct Capabilities {
     process_tree: bool,
     process_identities: bool,
     process_footprints: bool,
+    thread_markers: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -178,6 +179,8 @@ struct ProcessSample {
     command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     electron_role: Option<ElectronRole>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thread_marker: Option<String>,
     status: String,
     cpu_percent: f32,
     cpu_time_ms: u64,
@@ -434,6 +437,9 @@ impl HistoryRecorder {
             .is_some_and(|previous| previous.sampled_at_unix_ms > snapshot.sampled_at_unix_ms);
         let mut retained = snapshot.clone();
         retained.request_id = None;
+        for process in &mut retained.processes {
+            process.thread_marker = None;
+        }
         self.retained_entry_count = self
             .retained_entry_count
             .saturating_add(retained.retained_entry_count());
@@ -758,7 +764,13 @@ impl Collector {
             details.refresh_processes_specifics(
                 ProcessesToUpdate::Some(&detail_pids),
                 true,
-                process_refresh_kind().without_cpu(),
+                if request_id.is_some() {
+                    process_refresh_kind()
+                        .without_cpu()
+                        .with_environ(UpdateKind::Always)
+                } else {
+                    process_refresh_kind().without_cpu()
+                },
             );
             // This process cannot be replaced during collection. Its start time
             // exposes any boot-epoch shift between the two System instances.
@@ -807,6 +819,10 @@ impl Collector {
                     name,
                     command,
                     electron_role,
+                    thread_marker: details.environ().iter().find_map(|entry| {
+                        let value = entry.to_str()?.strip_prefix("T3CODE_THREAD_ID=")?;
+                        (!value.is_empty() && value.len() <= 1024).then(|| value.to_owned())
+                    }),
                     status: truncate_utf8(
                         format!("{:?}", process.status()),
                         MAX_PROCESS_STATUS_BYTES,
@@ -1241,6 +1257,7 @@ fn main() -> io::Result<()> {
                 process_tree: true,
                 process_identities: cfg!(target_os = "macos"),
                 process_footprints: cfg!(target_os = "macos"),
+                thread_markers: TWO_STAGE_PROCESS_REFRESH,
             },
         },
     )?;
@@ -1805,6 +1822,7 @@ mod tests {
             name: "process".to_owned(),
             command,
             electron_role: None,
+            thread_marker: None,
             status: "Run".to_owned(),
             cpu_percent: 0.0,
             cpu_time_ms: 0,

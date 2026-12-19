@@ -199,6 +199,7 @@ export const ResourceMonitorCapabilities = Schema.Struct({
   processTree: Schema.Boolean,
   processIdentities: Schema.optionalKey(Schema.Boolean),
   processFootprints: Schema.optionalKey(Schema.Boolean),
+  threadMarkers: Schema.optionalKey(Schema.Boolean),
 });
 export type ResourceMonitorCapabilities = typeof ResourceMonitorCapabilities.Type;
 
@@ -210,6 +211,7 @@ export const ResourceMonitorProcessSample = Schema.Struct({
   name: Schema.String,
   command: Schema.String,
   electronRole: Schema.optionalKey(Schema.Literals(["renderer", "gpu"])),
+  threadMarker: Schema.optionalKey(Schema.String),
   status: Schema.String,
   cpuPercent: Schema.Number,
   cpuTimeMs: NonNegativeInt,

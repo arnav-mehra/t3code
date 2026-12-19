@@ -3,6 +3,8 @@ import type {
   ResourceMonitorProcessSample,
   ResourceMonitorSnapshotEvent,
 } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts";
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -25,6 +27,7 @@ import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import * as ResourceAttribution from "./ResourceAttribution.ts";
 import * as ResourceMonitorBinary from "./ResourceMonitorBinary.ts";
 import * as ResourceTelemetry from "./ResourceTelemetry.ts";
+import { readThreadUsage } from "./ThreadResources.ts";
 
 // ResourceTelemetry classifies process.pid as the server, so fixture PIDs are
 // offsets from it. Fixed PIDs collide whenever the test worker is assigned one.
@@ -135,6 +138,88 @@ function nativeGeneration(
 }
 
 describe("ResourceTelemetry", () => {
+  it.effect(
+    "isolates thread CPU and memory across shared runtimes, nested commands and PID reuse",
+    () =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.make("thread:one");
+        let sequence = 0;
+        const sampleNow = Effect.sync(() => {
+          sequence++;
+          const snapshot = nativeSnapshot({
+            sequence,
+            sampledAtUnixMs: sequence * 1000,
+            childCpuTimeMs: sequence * 1000,
+            childWriteBytes: 0,
+          });
+          const shell = CODEX_PID + 10;
+          const command = (offset: number, input: Partial<ResourceMonitorProcessSample>) =>
+            processSample({
+              pid: shell + offset,
+              ppid: CODEX_PID,
+              startTimeMs: 500,
+              cpuTimeMs: 2000 * sequence,
+              residentBytes: 1024 ** 2,
+              command: "never expose command arguments",
+              ...input,
+            });
+          return nativeGeneration(
+            {
+              ...snapshot,
+              processes: [
+                ...snapshot.processes,
+                command(0, { threadMarker: threadId }),
+                command(1, {
+                  ppid: shell,
+                  cpuTimeMs: 500 * sequence,
+                  residentBytes: (5 - sequence) * 1024 ** 2,
+                }),
+                command(2, { ppid: shell, threadMarker: "thread:other" }),
+                command(3, { ppid: shell + 2 }),
+                command(4, { threadMarker: threadId, startTimeMs: sequence * 500 }),
+              ],
+            },
+            0,
+          );
+        });
+        const read = readThreadUsage(threadId, 1, "cpu").pipe(
+          Effect.provide(
+            NativeTelemetryClient.layerTest({
+              sampleNow,
+              capabilities: Effect.succeed({
+                ...TEST_HELLO_EVENT.capabilities,
+                threadMarkers: true,
+              }),
+            }),
+          ),
+          Effect.provideService(AgentScope, {
+            ...AgentScope.defaultValue(),
+            processes: {
+              roots: new Map([[CODEX_PID, { agent: "codex", registeredAt: 500 }]]),
+              register: () => () => {},
+            },
+          }),
+        );
+        const fiber = yield* Effect.forkChild(read);
+        yield* TestClock.adjust("1 second");
+        const result = yield* Fiber.join(fiber);
+        expect(result).toMatchObject({
+          processCount: 3,
+          cpuPercent: 250,
+          missingCpuCount: 1,
+          incompleteAverage: true,
+          memoryMiB: 5,
+          peakMemoryMiB: 6,
+          processes: [
+            { pid: CODEX_PID + 10, cpuPercent: 200 },
+            { pid: CODEX_PID + 11, cpuPercent: 50, peakMemoryMiB: 4 },
+            { pid: CODEX_PID + 14, cpuPercent: null },
+          ],
+        });
+        expect(JSON.stringify(result)).not.toContain("never expose");
+      }),
+  );
+
   it.effect("rejects buffered snapshots from an earlier sidecar generation", () =>
     Effect.gen(function* () {
       const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
