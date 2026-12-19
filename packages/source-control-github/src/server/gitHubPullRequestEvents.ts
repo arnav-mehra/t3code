@@ -3,6 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Random from "effect/Random";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -144,15 +145,76 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.ignore);
   });
 
+  // GitHub may enable event streams for the CLI before granting a direct API client access.
+  // Pin all three operations to the repository login, including cleanup after an account switch.
+  const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+  const cliTransport = (
+    cli: ChildProcessSpawner.ChildProcessSpawner["Service"],
+    token: Redacted.Redacted<string>,
+  ) => {
+    const api = (...args: string[]) =>
+      ChildProcess.make("gh", ["api", "--hostname", "github.com", ...args], {
+        stdin: "ignore",
+        stderr: "ignore",
+        extendEnv: true,
+        env: { GH_TOKEN: token, GH_DEBUG: "", GH_PROMPT_DISABLED: "1", GH_PAGER: "cat" },
+      });
+    return {
+      subscribe: (target: PullRequestEventsInput) =>
+        cli
+          .string(
+            api(
+              "event-subscriptions",
+              "-f",
+              `resource_url=https://github.com/${target.repository}/pull/${target.number}`,
+              ...EVENT_TYPES.flatMap((type) => ["-f", `event_types[]=${type}`]),
+            ),
+          )
+          .pipe(
+            Effect.timeout("12 seconds"),
+            Effect.map((body) =>
+              decodeSubscription(body).pipe(
+                Option.filter(({ events_url }) => URL.parse(events_url)?.origin === API_ORIGIN),
+              ),
+            ),
+            Effect.orElseSucceed(() => Option.none<typeof Subscription.Type>()),
+          ),
+      unsubscribe: (id: string | number) =>
+        cli
+          .exitCode(api("-X", "DELETE", `event-subscriptions/${encodeURIComponent(String(id))}`))
+          .pipe(Effect.timeout("10 seconds"), Effect.ignore),
+      stream: (url: string) =>
+        cli.streamString(
+          api(url, "-H", "Accept: text/event-stream", "-H", "Accept-Encoding: identity"),
+        ),
+    };
+  };
+  type CliTransport = ReturnType<typeof cliTransport>;
+
+  const decode = (stream: Stream.Stream<string, unknown>) =>
+    stream.pipe(
+      Stream.timeoutOrElse({ duration: SILENCE_LIMIT, orElse: () => Stream.fail("silent") }),
+      Stream.pipeThroughChannel(Sse.decode()),
+      Stream.map((frame): "changed" | Ending =>
+        frame.event === "github.stream.end" ? endingOf(frame.data) : "changed",
+      ),
+      Stream.prepend(["changed" as const]),
+      // A close without GitHub's end frame is reconnected like one with it.
+      Stream.concat(Stream.succeed<Ending>("reconnect")),
+      Stream.takeUntil((element) => element !== "changed"),
+    );
+
   /** One SSE connection: "changed" when it opens and per event, and last, how it ended. */
   const connection = (
     host: string,
     repository: string,
     eventsUrl: string,
     personal: boolean,
+    cli: CliTransport | undefined,
   ): Stream.Stream<"changed" | Ending> =>
     Stream.unwrap(
       Effect.gen(function* () {
+        if (cli) return decode(cli.stream(eventsUrl));
         const held = yield* rest.credential(host, { personal, repository });
         const response = yield* (
           httpClient
@@ -173,18 +235,7 @@ export const make = Effect.gen(function* () {
           return Stream.succeed<Ending>(held.source === "app" ? "personal" : "stop");
         }
         if (response.status !== 200) return Stream.succeed<Ending>("reconnect");
-        return response.stream.pipe(
-          Stream.timeoutOrElse({ duration: SILENCE_LIMIT, orElse: () => Stream.fail("silent") }),
-          Stream.decodeText,
-          Stream.pipeThroughChannel(Sse.decode()),
-          Stream.map((frame): "changed" | Ending =>
-            frame.event === "github.stream.end" ? endingOf(frame.data) : "changed",
-          ),
-          Stream.prepend(["changed" as const]),
-          // A close without GitHub's end frame is reconnected like one with it.
-          Stream.concat(Stream.succeed<Ending>("reconnect")),
-          Stream.takeUntil((element) => element !== "changed"),
-        );
+        return decode(Stream.decodeText(response.stream));
       }),
     ).pipe(
       Stream.catchCause((cause) =>
@@ -207,94 +258,105 @@ export const make = Effect.gen(function* () {
     const target = { ...input, host: normalizeHost(input.host) };
     if (target.host !== "github.com") return Stream.empty;
 
-    /** Follows one subscription; sets `session.renew` when it needs replacing. */
-    const follow = (
-      session: { renew: boolean },
-      eventsUrl: string,
-      personal: boolean,
-      failuresSoFar: number,
-    ): Stream.Stream<void> =>
-      Stream.unwrap(
-        Clock.currentTimeMillis.pipe(
-          Effect.map((openedAt) => {
-            let ending: Ending = "reconnect";
-            let changes = 0;
-            return connection(target.host, target.repository, eventsUrl, personal).pipe(
-              Stream.flatMap((element) => {
-                if (element === "changed") {
-                  changes += 1;
-                  return Stream.succeed(undefined);
-                }
-                ending = element;
-                return Stream.empty;
-              }),
-              Stream.concat(
-                Stream.unwrap(
-                  Clock.currentTimeMillis.pipe(
-                    Effect.map((closedAt) => {
-                      // The first change is the opening; an event or a long life proves it worked.
-                      const healthy =
-                        changes > 1 || closedAt - openedAt >= Duration.toMillis(HEALTHY_AFTER);
-                      const failures = healthy ? 0 : failuresSoFar + 1;
-                      switch (ending) {
-                        case "stop":
-                          return Stream.empty;
-                        case "renew":
-                          session.renew = true;
-                          return Stream.empty;
-                        case "personal":
-                          return personal
-                            ? Stream.empty
-                            : follow(session, eventsUrl, true, failuresSoFar);
-                        case "reconnect":
-                          return failures > MAX_FAILURES
-                            ? Stream.empty
-                            : Stream.fromEffectDrain(backoff(failures)).pipe(
-                                Stream.concat(follow(session, eventsUrl, personal, failures)),
-                              );
-                      }
-                    }),
+    const open = (cli?: CliTransport): Stream.Stream<void> => {
+      /** Follows one subscription; sets `session.renew` when it needs replacing. */
+      const follow = (
+        session: { renew: boolean },
+        eventsUrl: string,
+        personal: boolean,
+        failuresSoFar: number,
+      ): Stream.Stream<void> =>
+        Stream.unwrap(
+          Clock.currentTimeMillis.pipe(
+            Effect.map((openedAt) => {
+              let ending: Ending = "reconnect";
+              let changes = 0;
+              return connection(target.host, target.repository, eventsUrl, personal, cli).pipe(
+                Stream.flatMap((element) => {
+                  if (element === "changed") {
+                    changes += 1;
+                    return Stream.succeed(undefined);
+                  }
+                  ending = element;
+                  return Stream.empty;
+                }),
+                Stream.concat(
+                  Stream.unwrap(
+                    Clock.currentTimeMillis.pipe(
+                      Effect.map((closedAt) => {
+                        // The first change is the opening; an event or a long life proves it worked.
+                        const healthy =
+                          changes > 1 || closedAt - openedAt >= Duration.toMillis(HEALTHY_AFTER);
+                        const failures = healthy ? 0 : failuresSoFar + 1;
+                        switch (ending) {
+                          case "stop":
+                            return Stream.empty;
+                          case "renew":
+                            session.renew = true;
+                            return Stream.empty;
+                          case "personal":
+                            return personal
+                              ? Stream.empty
+                              : follow(session, eventsUrl, true, failuresSoFar);
+                          case "reconnect":
+                            return failures > MAX_FAILURES
+                              ? Stream.empty
+                              : Stream.fromEffectDrain(backoff(failures)).pipe(
+                                  Stream.concat(follow(session, eventsUrl, personal, failures)),
+                                );
+                        }
+                      }),
+                    ),
                   ),
                 ),
-              ),
-            );
-          }),
-        ),
-      );
-
-    /** One subscription, deleted once its stream has closed. */
-    const subscription = (session: { renew: boolean }): Stream.Stream<void> =>
-      Stream.unwrap(
-        Effect.acquireRelease(subscribe(target), (held) =>
-          Option.isSome(held) ? unsubscribe(target, held.value.id) : Effect.void,
-        ).pipe(
-          Effect.map(
-            Option.match({
-              onNone: () => Stream.empty,
-              onSome: ({ events_url }) => follow(session, events_url, false, 0),
+              );
             }),
           ),
-        ),
-      );
+        );
 
-    const subscribed = (): Stream.Stream<void> =>
-      Stream.suspend(() => {
-        const session = { renew: false };
-        return subscription(session).pipe(
-          Stream.concat(
-            Stream.suspend(() =>
-              session.renew
-                ? Stream.fromEffectDrain(backoff(0)).pipe(Stream.concat(subscribed()))
-                : Stream.empty,
+      /** One subscription, deleted once its stream has closed. */
+      const subscription = (session: { renew: boolean }): Stream.Stream<void> =>
+        Stream.unwrap(
+          Effect.acquireRelease(cli ? cli.subscribe(target) : subscribe(target), (held) =>
+            Option.isSome(held)
+              ? cli
+                ? cli.unsubscribe(held.value.id)
+                : unsubscribe(target, held.value.id)
+              : Effect.void,
+          ).pipe(
+            Effect.map(
+              Option.match({
+                onNone: () => Stream.empty,
+                onSome: ({ events_url }) => follow(session, events_url, false, 0),
+              }),
             ),
           ),
         );
-      });
 
-    // Event streams are a GitHub preview, so only the app sign-in, itself opt-in, uses them.
+      const subscribed = (): Stream.Stream<void> =>
+        Stream.suspend(() => {
+          const session = { renew: false };
+          return subscription(session).pipe(
+            Stream.concat(
+              Stream.suspend(() =>
+                session.renew
+                  ? Stream.fromEffectDrain(backoff(0)).pipe(Stream.concat(subscribed()))
+                  : Stream.empty,
+              ),
+            ),
+          );
+        });
+
+      return subscribed();
+    };
     return Stream.unwrap(
-      rest.appCredential(target.host).pipe(
-        Effect.map((app) => (Option.isSome(app) ? subscribed() : Stream.empty)),
+      rest.credential(target.host, { repository: target.repository }).pipe(
+        Effect.map(({ source, token }) => {
+          if (source === "app") return open();
+          if (source === "gh" && Option.isSome(spawner))
+            return open(cliTransport(spawner.value, token));
+          return Stream.empty;
+        }),
         Effect.orElseSucceed(() => Stream.empty),
       ),
     );

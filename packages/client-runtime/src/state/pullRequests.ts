@@ -53,6 +53,7 @@ import {
   awaitAtomResult,
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentQueryAtomFamily,
   queryPersistenceKey,
@@ -1937,6 +1938,11 @@ export function createPullRequestEnvironmentAtoms<R, E>(
   return {
     refreshes,
     refreshesForRef,
+    visibleChanges: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:pull-requests:visible-changes",
+      tag: WS_METHODS.pullRequestsSubscribeRefreshes,
+      idleTtlMs: 1_500,
+    }),
     linkedThreads: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:pull-requests:linked-threads",
       persistence: persistQuery(PullRequestLinkedThreadsResult),

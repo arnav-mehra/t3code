@@ -34,6 +34,7 @@ import {
   type ProviderChangeRequest,
   type PullRequestProviderApi,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
+import { followVisiblePullRequest } from "./PullRequestService.ts";
 import { makePullRequestServiceHarness } from "../../testkit/PullRequestServiceHarness.ts";
 import { resolveTarget } from "./pullRequestTarget.ts";
 
@@ -173,6 +174,88 @@ it.effect.each(["notes", "web"] as const)(
       yield* service.refreshAfterTurn("notes" as ProjectId);
       assert.strictEqual((yield* service.detail(ref)).body, "New description");
     }),
+);
+
+it.effect("a visible PR skips its opening signal and invalidates once per burst", () =>
+  Effect.gen(function* () {
+    const reference = {
+      projectId: ProjectId.make("web"),
+      host: "github.com",
+      repository: "acme/web",
+      number: 7,
+    };
+    let reads = 0;
+    const stream = followVisiblePullRequest(
+      {
+        changes: () =>
+          Effect.succeed(
+            Stream.succeed(undefined).pipe(
+              Stream.concat(Stream.fromEffect(Effect.sleep("2 seconds"))),
+              Stream.concat(Stream.succeed(undefined)),
+              Stream.concat(Stream.never),
+            ),
+          ),
+        invalidate: (input, options) =>
+          Effect.sync(() => {
+            assert.deepEqual(input.reference, reference);
+            assert.equal(options?.notifyReaders, true);
+            reads++;
+          }),
+      },
+      reference,
+    );
+    const consumer = yield* Stream.runDrain(stream).pipe(Effect.forkChild);
+    yield* TestClock.adjust("1 second");
+    assert.equal(reads, 0);
+    yield* TestClock.adjust("2 seconds");
+    assert.equal(reads, 1);
+    yield* Fiber.interrupt(consumer);
+  }),
+);
+
+it.effect("shares a host feed with an agent until the last reader leaves", () =>
+  Effect.gen(function* () {
+    let opened = 0;
+    let closed = 0;
+    const service = yield* makeService({
+      projects: [
+        project({ id: "web", title: "web", workspaceRoot: "/web", repository: "acme/web" }),
+      ],
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+          changeRequestEvents: () =>
+            Stream.unwrap(
+              Effect.acquireRelease(
+                Effect.sync(() => {
+                  opened++;
+                }),
+                () =>
+                  Effect.sync(() => {
+                    closed++;
+                  }),
+              ).pipe(Effect.as(Stream.succeed(undefined).pipe(Stream.concat(Stream.never)))),
+            ),
+        }),
+      ],
+    });
+    const ref = {
+      projectId: ProjectId.make("web"),
+      host: "github.com",
+      repository: "acme/web",
+      number: 7,
+    };
+    const openedFeed = yield* Deferred.make<void>();
+    const watch = yield* (yield* service.changes(ref)).pipe(
+      Stream.runForEach(() => Deferred.succeed(openedFeed, undefined)),
+      Effect.forkChild,
+    );
+    yield* Deferred.await(openedFeed);
+    yield* Stream.runHead(yield* service.changes({ ...ref }));
+    assert.equal(opened, 1);
+    assert.equal(closed, 0);
+    yield* Fiber.interrupt(watch);
+    assert.equal(closed, 1);
+  }),
 );
 
 it.effect("asks the host, not the provider's own copy, once a cached detail has expired", () =>

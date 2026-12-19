@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import { ChildProcessSpawner } from "effect/process";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -46,7 +47,7 @@ function fakeRest(
           ),
     credential: (_host, options) =>
       Effect.succeed(
-        options?.personal === true
+        !signedIn || options?.personal === true
           ? { token: Redacted.make("user-token"), fingerprint: "user", source: "gh" as const }
           : { token: Redacted.make("app-token"), fingerprint: "app", source: "app" as const },
       ),
@@ -150,12 +151,36 @@ it.effect("gives up on a silent stream and deletes its subscription", () =>
   }),
 );
 
-it.effect("leaves users without the app sign-in, other hosts, and refusals to polling", () =>
+it.effect("supports CLI sign-in and leaves other hosts and refusals to polling", () =>
   Effect.gen(function* () {
     const httpClient = HttpClient.make(() => Effect.die("no stream without a subscription"));
-    const signedOut = fakeRest(subscription, false);
-    assert.equal(yield* Stream.runCount((yield* eventsOf(signedOut.rest, httpClient))(target)), 0);
-    assert.equal(signedOut.posts.length, 0);
+    const cli = fakeRest(subscription, false);
+    const commands: string[][] = [];
+    const spawner = ChildProcessSpawner.make(() => Effect.die("unexpected spawn"));
+    const eventsViaCli = yield* eventsOf(cli.rest, httpClient).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, {
+        ...spawner,
+        string: (command) => {
+          assert.equal(command._tag, "StandardCommand");
+          if (command._tag === "StandardCommand") commands.push(command.args.map(String));
+          return subscription(1);
+        },
+        streamString: (command) => {
+          if (command._tag === "StandardCommand") commands.push(command.args.map(String));
+          return Stream.make(sse(["com.github.pull_request.head.changed.v1", "{}"]));
+        },
+        exitCode: (command) => {
+          if (command._tag === "StandardCommand") commands.push(command.args.map(String));
+          return Effect.succeed(ChildProcessSpawner.ExitCode(0));
+        },
+      }),
+    );
+    assert.equal(yield* Stream.runCount(eventsViaCli(target).pipe(Stream.take(2))), 2);
+    assert.equal(cli.posts.length, 0);
+    assert.equal(commands.length, 3);
+    assert.include(commands[0] ?? [], "resource_url=https://github.com/pingdotgg/t3code/pull/15");
+    assert.include(commands[1] ?? [], "Accept: text/event-stream");
+    assert.deepEqual(commands[2]?.slice(-2), ["DELETE", "event-subscriptions/1"]);
 
     const signedIn = fakeRest(subscription);
     const enterprise = { ...target, host: "ghe.example.com" };

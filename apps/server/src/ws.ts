@@ -4504,10 +4504,15 @@ const layerWsRpc = (
                       ),
                 ),
               ),
-          [WS_METHODS.pullRequestsSubscribeRefreshes]: (input) =>
-            input.scoped === true
-              ? pullRequests.subscribeRefreshEvents
-              : pullRequests.subscribeRefreshes,
+          [WS_METHODS.pullRequestsSubscribeRefreshes]: (input) => {
+            const reference = input.visibleReference;
+            if (reference === undefined) {
+              return input.scoped === true
+                ? pullRequests.subscribeRefreshEvents
+                : pullRequests.subscribeRefreshes;
+            }
+            return PullRequestService.followVisiblePullRequest(pullRequests, reference);
+          },
           [WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes]: () =>
             pullRequests.subscribeLinkedThreadRefreshes,
           [WS_METHODS.pullRequestsReviewerCandidates]: (input) =>

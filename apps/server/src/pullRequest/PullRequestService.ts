@@ -5,6 +5,8 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Data from "effect/Data";
+import * as RcMap from "effect/RcMap";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -895,6 +897,20 @@ const observeRead = Effect.fnUntraced(function* <A, E, R>(read: Effect.Effect<A,
   return { value: yield* read, observedAt };
 });
 
+/** The first connection coincides with the page read. Later reconnects catch up on missed events.
+ * Refresh the normal scoped readers once per burst, even when a review has many comments. */
+export function followVisiblePullRequest(
+  service: Pick<PullRequestService["Service"], "changes" | "invalidate">,
+  reference: PullRequestRef,
+) {
+  return Stream.unwrap(service.changes(reference)).pipe(
+    Stream.drop(1),
+    Stream.debounce("600 millis"),
+    Stream.mapEffect(() => service.invalidate({ reference }, { notifyReaders: true })),
+    Stream.drain,
+  );
+}
+
 const make = Effect.gen(function* () {
   const mergedPullRequests = yield* PubSub.sliding<PullRequestMergeEvent>(64);
   const stateChanges = yield* PubSub.sliding<ThreadPullRequestKey>(64);
@@ -1529,18 +1545,44 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  // The page and an agent watch must not close each other's GitHub subscription.
+  // Share one upstream connection until the last reader leaves, scoped to its account.
+  class FeedKey extends Data.Class<{
+    readonly account: string;
+    readonly host: string;
+    readonly repository: string;
+    readonly number: number;
+  }> {
+    // Only the public fields participate in equality. Two checkouts can read the same PR.
+    readonly #project: SupportedProject;
+    constructor(project: SupportedProject, number: number) {
+      super({
+        account: project.credentialScope,
+        host: project.host,
+        repository: project.repository.toLowerCase(),
+        number,
+      });
+      this.#project = project;
+    }
+    open() {
+      const project = this.#project;
+      return (
+        project.api.changeRequestEvents?.({
+          cwd: project.project.workspaceRoot,
+          repository: project.repository,
+          host: project.host,
+          number: this.number,
+        }) ?? Stream.empty
+      );
+    }
+  }
+  const feeds = yield* RcMap.make({
+    lookup: (key: FeedKey) =>
+      key.open().pipe(Stream.share({ capacity: 1, strategy: "sliding", replay: 1 })),
+  });
   const changes: PullRequestService["Service"]["changes"] = (input) =>
     requireProject(input).pipe(
-      Effect.map((project) =>
-        project.api.changeRequestEvents === undefined
-          ? Stream.empty
-          : project.api.changeRequestEvents({
-              cwd: project.project.workspaceRoot,
-              repository: project.repository,
-              host: project.host,
-              number: input.number,
-            }),
-      ),
+      Effect.map((project) => Stream.unwrap(RcMap.get(feeds, new FeedKey(project, input.number)))),
       Effect.orElseSucceed(() => Stream.empty),
     );
 

@@ -36,7 +36,7 @@ import type {
   PullRequestListState,
   PullRequestSummary,
 } from "@t3tools/contracts";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowDownUpIcon, LayersIcon, Plug2Icon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
@@ -202,6 +202,22 @@ function usePendingListEntries(
       }),
     ),
   );
+}
+
+function PullRequestFeed({
+  environmentId,
+  reference,
+}: {
+  environmentId: EnvironmentId;
+  reference: ReturnType<typeof pullRequestPanelReference>;
+}) {
+  useAtomMount(
+    pullRequestEnvironment.visibleChanges({
+      environmentId,
+      input: { visibleReference: reference },
+    }),
+  );
+  return null;
 }
 
 export function PullRequestsPage() {
@@ -886,14 +902,64 @@ export function PullRequestsPage() {
       return batches.length === current.batches.length ? current : { key: current.key, batches };
     });
   });
+  // Stats prefetch outside the viewport. Event streams are scarce, so only subscribe
+  // to rows that actually stay in view after scrolling, plus the selected pull request.
+  const feedObserver = useRef<Pick<IntersectionObserver, "observe" | "unobserve"> | null>(null);
+  const [feedKeys, setFeedKeys] = useState<readonly string[] | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirror row and document visibility for the lifetime of the page
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const visible = new Set<Element>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const publish = () => {
+      clearTimeout(timer);
+      if (document.visibilityState !== "visible") {
+        setFeedKeys(null);
+        return;
+      }
+      timer = setTimeout(() => {
+        setFeedKeys(
+          [...visible].flatMap((node) => {
+            const key = node.getAttribute("data-pull-request-key");
+            return key && node.isConnected ? [key] : [];
+          }),
+        );
+      }, 350);
+    };
+    const observer = new IntersectionObserver((records) => {
+      for (const record of records) {
+        if (record.isIntersecting && record.target.isConnected) visible.add(record.target);
+        else visible.delete(record.target);
+      }
+      publish();
+    });
+    feedObserver.current = {
+      observe: (node) => observer.observe(node),
+      unobserve: (node) => {
+        observer.unobserve(node);
+        if (visible.delete(node)) publish();
+      },
+    };
+    for (const row of statsRows.current) observer.observe(row);
+    document.addEventListener("visibilitychange", publish);
+    publish();
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", publish);
+      feedObserver.current = null;
+      observer.disconnect();
+    };
+  }, []);
   // Every row takes this as its ref, so a new identity would detach and reattach them all.
   const registerStatsRow = useStableCallback((node: HTMLDivElement | null) => {
     if (node === null || typeof IntersectionObserver === "undefined") return;
     statsRows.current.add(node);
     statsObserver.current?.observe(node);
+    feedObserver.current?.observe(node);
     return () => {
       statsRows.current.delete(node);
       statsObserver.current?.unobserve(node);
+      feedObserver.current?.unobserve(node);
       releaseStatsRow(node.dataset.pullRequestStatsKey);
     };
   });
@@ -1224,6 +1290,36 @@ export function PullRequestsPage() {
               : undefined),
         }
       : null;
+
+  const feeds = new Map<
+    string,
+    { environmentId: EnvironmentId; reference: ReturnType<typeof pullRequestPanelReference> }
+  >();
+  if (feedKeys !== null) {
+    if (selected && panelEnvironmentId && (!selected.host || selected.host === "github.com")) {
+      feeds.set(
+        pullRequestEntryKey({
+          ...selected,
+          environmentId: panelEnvironmentId,
+          host: selected.host ?? "github.com",
+        }),
+        {
+          environmentId: panelEnvironmentId,
+          reference: pullRequestPanelReference(selected),
+        },
+      );
+    }
+    for (const key of feedKeys) {
+      if (feeds.size >= 20) break;
+      const entry = entriesByStatsKey.get(key);
+      if (!entry || entry.host !== "github.com" || entry.state !== "open" || feeds.has(key))
+        continue;
+      feeds.set(key, {
+        environmentId: entry.environmentId,
+        reference: pullRequestPanelReference(entry),
+      });
+    }
+  }
 
   const selectSurfaceInUrl = (surface: PullRequestSurface | null) =>
     updateSearch(
@@ -1691,6 +1787,9 @@ export function PullRequestsPage() {
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      {[...feeds].map(([key, props]) => (
+        <PullRequestFeed key={key} {...props} />
+      ))}
       <div className="relative flex min-h-0 flex-1">
         {pullRequestsSupported && rightPanelPresent ? openPanelControls : null}
         <PullRequestsColumn {...columnProps} />

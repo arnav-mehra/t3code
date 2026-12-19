@@ -1085,6 +1085,8 @@ export const PullRequestRefreshSignal = Schema.Union([NonNegativeInt, PullReques
 export type PullRequestRefreshSignal = typeof PullRequestRefreshSignal.Type;
 
 export const PullRequestSubscribeRefreshesInput = Schema.Struct({
+  /** Hold a host event feed for this visible pull request. Changes flow through scoped refreshes. */
+  visibleReference: Schema.optional(PullRequestRef),
   scoped: Schema.optional(Schema.Boolean),
 });
 export type PullRequestSubscribeRefreshesInput = typeof PullRequestSubscribeRefreshesInput.Type;
