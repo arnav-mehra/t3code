@@ -80,7 +80,10 @@ export function DotPanel({ visible, close }: { visible: boolean; close: () => vo
         <Button
           size="sm"
           variant="ghost"
-          onClick={() => load("https://chatgpt.com/auth/login?next=%2Fdots")}
+          onClick={() => {
+            setExpanded(true);
+            load("https://chatgpt.com/auth/login?next=%2Fdots");
+          }}
         >{gt`Sign in`}</Button>
         {actions.map(({ label, icon: Icon, run }) => (
           <SharedTooltipTrigger
