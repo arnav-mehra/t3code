@@ -775,13 +775,6 @@ export function PullRequestsPage() {
     setPage(collapsedPage());
   };
 
-  useLiveRefresh(
-    () => {
-      refreshList(true);
-    },
-    { enabled: pullRequestsSupported },
-  );
-
   const viewers = baselineQuery.data?.viewers ?? listData?.viewers ?? EMPTY_VIEWERS;
   const listErrors = baselineQuery.data?.errors ?? listData?.errors ?? [];
   const facets = collectPullRequestListFacets(
@@ -1021,6 +1014,19 @@ export function PullRequestsPage() {
             .map(({ environmentId, input }) => ({ environmentId, input })),
         );
       }
+    },
+  );
+  useLiveRefresh(
+    () => {
+      if (invalidating || listQuery.isPending || activeQuery.isPending) return false;
+      if (statsQuery.isPending) refreshList(true);
+      else refreshListAndStats();
+    },
+    {
+      enabled: pullRequestsSupported,
+      keepRefreshing: true,
+      intervalMs: 35_000,
+      key: "pull-requests-page",
     },
   );
   const refreshFromHost = async () => {

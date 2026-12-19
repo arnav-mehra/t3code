@@ -1,17 +1,20 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";
+import { usePullRequestChecksRefresh } from "./usePullRequestChecksRefresh";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "./useLiveRefresh";
 
 function Probe(props: {
   readonly refresh: (() => boolean | void) | null;
   readonly viewKey: string;
   readonly enabled?: boolean;
+  readonly keepRefreshing?: boolean;
   readonly intervalMs?: number | null;
   readonly refreshOnShow?: boolean;
 }) {
   useLiveRefresh(props.refresh, {
     key: props.viewKey,
+    keepRefreshing: props.keepRefreshing ?? false,
     enabled: props.enabled ?? true,
     ...(props.intervalMs !== undefined ? { intervalMs: props.intervalMs } : {}),
     ...(props.refreshOnShow !== undefined ? { refreshOnShow: props.refreshOnShow } : {}),
@@ -20,6 +23,64 @@ function Probe(props: {
 }
 
 describe("useLiveRefresh", () => {
+  it("polls queued checks on the PR page and pauses while hidden", async () => {
+    using _timers = fakeTimers({ now: 1_000_000 });
+    const refresh = vi.fn();
+    function Checks() {
+      usePullRequestChecksRefresh({
+        key: "queued-page",
+        refresh,
+        enabled: true,
+        livePage: true,
+        checks: [{ name: "build", status: "pending", queued: true, url: null, description: null }],
+      });
+      return null;
+    }
+    using visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    await using _screen = await render(<Checks />, { router: false });
+    await act(() => vi.advanceTimersByTime(18_000));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    const change = (state: DocumentVisibilityState) => {
+      visibility.mockReturnValue(state);
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    await act(() => change("hidden"));
+    await act(() => vi.advanceTimersByTime(7 * 60_000));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await act(() => change("visible"));
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a visible dashboard current beyond the normal idle cutoff", async () => {
+    using _timers = fakeTimers({ now: 1_000_000 });
+    const dashboard = vi.fn();
+    const ordinary = vi.fn();
+    await using _screen = await render(
+      <>
+        <Probe refresh={dashboard} viewKey="dashboard" intervalMs={35_000} keepRefreshing />
+        <Probe refresh={ordinary} viewKey="ordinary" intervalMs={35_000} />
+      </>,
+      { router: false },
+    );
+    await act(() => vi.advanceTimersByTime(420_000));
+    expect(dashboard).toHaveBeenCalledTimes(12);
+    expect(ordinary).toHaveBeenCalledTimes(10);
+  });
+
+  it("does not charge skipped reads against the focus cooldown", async () => {
+    using _timers = fakeTimers({ now: 1_000_000 });
+    const refresh = vi.fn(() => false);
+    await using _screen = await render(
+      <Probe refresh={refresh} viewKey="busy" intervalMs={18_000} keepRefreshing />,
+      { router: false },
+    );
+    await act(() => vi.advanceTimersByTime(18_000));
+    await act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("with refreshOnShow, reads on every show unless it read within the floor", async () => {
     const refresh = vi.fn();
     // The first enable reads the clock.

@@ -34,9 +34,11 @@ function shouldRefreshOnInterval(input: {
   readonly now: number;
   readonly lastRefreshedAt: number;
   readonly lastInteractedAt: number;
+  readonly keepRefreshing: boolean;
 }): boolean {
   return (
-    input.now - input.lastInteractedAt < LIVE_REFRESH_IDLE_AFTER_MS && shouldLiveRefresh(input)
+    (input.keepRefreshing || input.now - input.lastInteractedAt < LIVE_REFRESH_IDLE_AFTER_MS) &&
+    shouldLiveRefresh(input)
   );
 }
 
@@ -75,6 +77,8 @@ export function useLiveRefresh(
   refresh: (() => boolean | void) | null,
   options: {
     readonly enabled?: boolean;
+    /** Continue polling visible dashboards even while the user is only watching. */
+    readonly keepRefreshing?: boolean;
     readonly key?: string;
     /** `null` turns off the periodic refresh, for a read too costly to repeat unasked. */
     readonly intervalMs?: number | null;
@@ -88,6 +92,7 @@ export function useLiveRefresh(
 ): void {
   const {
     enabled = true,
+    keepRefreshing = false,
     key,
     intervalMs = LIVE_REFRESH_INTERVAL_MS,
     refreshOnShow = false,
@@ -105,7 +110,7 @@ export function useLiveRefresh(
     const visible = () => document.visibilityState === "visible";
     const onArrival = () => {
       const now = Date.now();
-      if (now - lastInteractedAt >= LIVE_REFRESH_IDLE_AFTER_MS) return;
+      if (!keepRefreshing && now - lastInteractedAt >= LIVE_REFRESH_IDLE_AFTER_MS) return;
       const lastRefreshedAt = lastRefreshedAtByView.get(viewId);
       if (lastRefreshedAt === undefined) {
         // A refreshOnShow view's first read may have been skipped; seeding here would fake one.
@@ -119,7 +124,15 @@ export function useLiveRefresh(
     const onInterval = () => {
       const now = Date.now();
       const lastRefreshedAt = lastRefreshedAtByView.get(viewId) ?? now;
-      if (shouldRefreshOnInterval({ visible: visible(), now, lastRefreshedAt, lastInteractedAt })) {
+      if (
+        shouldRefreshOnInterval({
+          visible: visible(),
+          now,
+          lastRefreshedAt,
+          lastInteractedAt,
+          keepRefreshing,
+        })
+      ) {
         read(now);
       }
     };
@@ -154,5 +167,5 @@ export function useLiveRefresh(
       document.removeEventListener("visibilitychange", onVisibilityChange);
       stopWatchingInteraction();
     };
-  }, [enabled, viewId, intervalMs, refreshOnShow]);
+  }, [enabled, viewId, intervalMs, refreshOnShow, keepRefreshing]);
 }

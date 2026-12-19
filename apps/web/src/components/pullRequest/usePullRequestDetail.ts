@@ -78,7 +78,11 @@ export function usePullRequestDetail(
   environmentId: EnvironmentId,
   reference: PullRequestRef,
   listEntry: PullRequestListEntry | null,
-  options?: { readonly loadActivity?: boolean },
+  options?: {
+    readonly loadActivity?: boolean;
+    readonly livePage?: boolean;
+    readonly background?: boolean;
+  },
 ) {
   const loadActivity = options?.loadActivity ?? true;
   const scopeKey = `${environmentId}:${pullRequestRefKey(reference)}`;
@@ -104,9 +108,12 @@ export function usePullRequestDetail(
   );
   usePullRequestChecksRefresh({
     refresh: () => {
-      if (!checksQuery.isPending && !detailQuery.isPending) checksQuery.refresh();
+      if (checksQuery.isPending || detailQuery.isPending) return false;
+      checksQuery.refresh();
     },
+    livePage: options?.livePage ?? false,
     enabled:
+      !options?.background &&
       liveDetail?.state === "open" &&
       supportsChecks &&
       !(checksQuery.isSuccess && checksQuery.data === null),

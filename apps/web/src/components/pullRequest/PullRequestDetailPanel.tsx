@@ -536,7 +536,11 @@ export function PullRequestDetailPanel({
     coreDetail,
     detail,
     observedAt,
-  } = usePullRequestDetail(environmentId, reference, matchingListEntry, { loadActivity });
+  } = usePullRequestDetail(environmentId, reference, matchingListEntry, {
+    loadActivity,
+    livePage: context === "page",
+    background: backgroundThread,
+  });
   const codeTabAvailable = detail === null || detail.capabilities.diff;
   const hostClient = sourceControlClients.get(detail?.provider);
   const artifactsUrl = detail?.capabilities.artifacts
@@ -875,12 +879,6 @@ export function PullRequestDetailPanel({
   useEffect(() => {
     if (activityRevalidations > 0) revalidateActivity();
   }, [activityRevalidations]);
-  useLiveRefresh(
-    () => {
-      detailQuery.refresh();
-    },
-    { key: `pull-request:${environmentId}:${pullRequestKey}` },
-  );
   const invalidate = useAtomCommand(pullRequestEnvironment.invalidate, { reportFailure: false });
   const [isInvalidating, setIsInvalidating] = useState(false);
   const refreshing = isInvalidating || detailQuery.isPending;
@@ -895,6 +893,24 @@ export function PullRequestDetailPanel({
     return invalidated._tag === "Success";
   };
   const refreshArtifacts = useRef<(() => void) | null>(null);
+  const [codeRevision, setCodeRevision] = useState(0);
+  useLiveRefresh(
+    () => {
+      if (isInvalidating || detailQuery.isPending) return false;
+      detailQuery.refresh();
+      if (context === "page") {
+        if (loadActivity && !activityQuery.isPending) refreshActivityQuery();
+        if (stackReference && !nativeStackQuery.isPending) refreshNativeStack();
+        if (tab === "artifacts") refreshArtifacts.current?.();
+        if (tab === "code") setCodeRevision((value) => value + 1);
+      }
+    },
+    {
+      key: `pull-request:${environmentId}:${pullRequestKey}`,
+      enabled: !backgroundThread,
+      ...(context === "page" ? { keepRefreshing: true, intervalMs: 35_000 } : {}),
+    },
+  );
   const refreshFromHost = async () => {
     await refetchFromHost();
     refreshArtifacts.current?.();
@@ -2562,7 +2578,7 @@ export function PullRequestDetailPanel({
                     {...(attachTarget === null ? {} : { onAddToChat: addCommentToChat })}
                     onRefresh={refreshDetail}
                     refreshToken={refreshToken}
-                    backgroundRefreshToken={turnRefresh ?? 0}
+                    backgroundRefreshToken={(turnRefresh ?? 0) + codeRevision}
                     revealRequest={codeRevealRequest}
                     revealUrl={tab === "code" ? revealUrl : undefined}
                     onRevealSettled={settleReveal}
