@@ -18,7 +18,14 @@
     "branchNamePrefix": { "value": "corp", "locked": false },
     "branchNamingMode": { "value": "static", "locked": true },
     "cloudSpeechCredentials": {
-      "value": { "openai": "", "xai": "", "openrouter": "", "elevenlabs": "" },
+      "value": {
+        "openai": "",
+        "xai": "",
+        "openrouter": "",
+        "elevenlabs": "",
+        "deepgram": "",
+        "assemblyai": ""
+      },
       "locked": true
     },
     "codexMcpToolApprovals": { "value": [], "locked": true },

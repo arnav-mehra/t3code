@@ -42,6 +42,8 @@ export function updateMicrophoneOrder(
 
 /** Remembers newly seen microphones and returns the device id to record from, empty for System default. */
 export async function chooseRecordingMicrophone(): Promise<string> {
+  // System default is always the first available choice. Avoid a hardware scan on every press.
+  if (microphoneOrder(getClientSettings())[0]?.kind === "default") return "";
   // Rejects where the browser has no media devices, such as plain HTTP.
   const devices = await listAudioInputs().catch(() => []);
   return preferredMicrophoneId(

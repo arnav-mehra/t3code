@@ -189,7 +189,7 @@ export function useVoiceTranscriptionDestination() {
   const canDictate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const cloud = grant?.destination.kind === "cloud" ? grant.destination : undefined;
   const provider = cloud?.provider;
-  const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
+  const model = cloud?.model;
   const supported = useAtomValue(
     environmentPresentationAtom,
     (presentation) =>

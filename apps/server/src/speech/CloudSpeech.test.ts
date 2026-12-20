@@ -76,6 +76,8 @@ it.effect.each(["openai", "xai", "elevenlabs"] as const)(
         xai: provider !== "elevenlabs",
         openrouter: false,
         elevenlabs: provider === "elevenlabs",
+        deepgram: false,
+        assemblyai: false,
       });
       yield* Effect.flip(transcribe(new Uint8Array(3)));
       expect(upstream).not.toHaveBeenCalled();
@@ -233,6 +235,67 @@ it.effect("splits CJK replies into pieces of at most 1,000 characters", () =>
     expect(inputs.length).toBeGreaterThan(1);
     expect(inputs.every((input) => input.length <= 1000)).toBe(true);
   }),
+);
+
+it.effect.each(["deepgram", "assemblyai"] as const)(
+  "uses the selected %s model and credential",
+  (provider) =>
+    Effect.gen(function* () {
+      const service = yield* CloudSpeech.CloudSpeech.pipe(
+        Effect.provide(
+          CloudSpeech.layer.pipe(
+            Layer.provide(SecretResolverLayer.layer),
+            Layer.provide(NodeCrypto.layerSecureRandom),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(FetchHttpClient.layer),
+            Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+          ),
+        ),
+      );
+      const upstream = vi.fn<typeof fetch>(async (input, init) => {
+        const url = new URL(String(input));
+        if (provider === "deepgram")
+          return Response.json({
+            results: { channels: [{ alternatives: [{ transcript: "hello" }] }] },
+          });
+        if (url.pathname.endsWith("/upload"))
+          return Response.json({ upload_url: "https://cdn.assemblyai.com/upload/fixture" });
+        if (init?.method === "DELETE") return Response.json({});
+        if (url.pathname.endsWith("/transcript"))
+          return Response.json({ id: "fixture", status: "queued", text: null });
+        return Response.json({ id: "fixture", status: "completed", text: "hello" });
+      });
+      yield* service.setKey(provider, Redacted.make("chosen"));
+      const run = (model: string) =>
+        service
+          .transcribe(
+            provider,
+            new Uint8Array(new Float32Array([0, 0.5]).buffer),
+            { ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, speechLanguage: "en" },
+            model,
+          )
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+      expect(yield* Effect.flip(run("other/model"))).toMatchObject({ reason: "model-unavailable" });
+      expect(upstream).not.toHaveBeenCalled();
+      const result = yield* run(
+        provider === "deepgram" ? "deepgram/nova-2" : "assemblyai/universal-2",
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* Fiber.join(result)).toBe("hello");
+      const [url, init] = upstream.mock.calls[0]!;
+      expect(new Headers(init?.headers).get("authorization")).toBe(
+        provider === "deepgram" ? "Token chosen" : "chosen",
+      );
+      expect(new Headers(init?.headers).get("content-type")).toBe("audio/wav");
+      if (provider === "deepgram")
+        expect(new URL(String(url)).searchParams.get("model")).toBe("nova-2");
+      else {
+        expect(
+          JSON.parse(new TextDecoder().decode(upstream.mock.calls[1]![1]?.body as Uint8Array)),
+        ).toMatchObject({ speech_models: ["universal-2"] });
+        expect(upstream.mock.calls.at(-1)?.[1]?.method).toBe("DELETE");
+      }
+    }),
 );
 
 it.effect("uploads to OpenRouter only for a listed exact model, as zero-retention JSON WAV", () =>

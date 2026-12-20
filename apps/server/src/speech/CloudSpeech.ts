@@ -7,6 +7,7 @@ import {
   type SpeechSynthesisWord,
 } from "@t3tools/contracts";
 import {
+  DIRECT_SPEECH_MODELS,
   CloudSpeechApiKey,
   CloudSpeechError,
   CloudSpeechModel,
@@ -135,11 +136,28 @@ const decodeElevenLabsVoices = Schema.decodeUnknownEffect(
   ),
 );
 
+const AssemblyJob = Schema.Struct({
+  id: Schema.NonEmptyString,
+  status: Schema.Literals(["queued", "processing", "completed", "error"]),
+  text: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+const DeepgramTranscript = Schema.Struct({
+  results: Schema.Struct({
+    channels: Schema.Array(
+      Schema.Struct({
+        alternatives: Schema.Array(Schema.Struct({ transcript: Schema.String })),
+      }),
+    ),
+  }),
+});
+const assemblyBase = "https://api.assemblyai.com/v2";
 const endpoints = {
+  deepgram: { url: "https://api.deepgram.com/v1/listen" },
+  assemblyai: { url: assemblyBase + "/upload" },
   openai: { url: "https://api.openai.com/v1/audio/transcriptions", model: "gpt-transcribe" },
   xai: { url: "https://api.x.ai/v1/stt", model: "grok-voice-transcribe-2.0" },
   openrouter: { url: "https://openrouter.ai/api/v1/audio/transcriptions" },
-  elevenlabs: { url: "https://api.elevenlabs.io/v1/speech-to-text", model: "scribe_v3" },
+  elevenlabs: { url: "https://api.elevenlabs.io/v1/speech-to-text" },
 };
 const ELEVENLABS_API = "https://api.elevenlabs.io";
 // Library voices list every verified language, up to about 28 KB each, so 100 can pass 1 MiB.
@@ -149,9 +167,13 @@ const ELEVENLABS_DEFAULT_MODEL = "eleven_multilingual_v2";
 const ELEVENLABS_DEFAULT_VOICE = "JBFqnCBsd6RMkjVDRZzb";
 // ElevenLabs authenticates with its own header rather than a bearer token.
 const authorize = (provider: CloudSpeechProvider, key: string) =>
-  provider === "elevenlabs"
-    ? HttpClientRequest.setHeader("xi-api-key", key)
-    : HttpClientRequest.bearerToken(Redacted.make(key));
+  provider === "assemblyai"
+    ? HttpClientRequest.setHeader("authorization", key)
+    : provider === "deepgram"
+      ? HttpClientRequest.setHeader("authorization", "Token " + key)
+      : provider === "elevenlabs"
+        ? HttpClientRequest.setHeader("xi-api-key", key)
+        : HttpClientRequest.bearerToken(Redacted.make(key));
 const OPENROUTER_CATALOG_URL =
   "https://openrouter.ai/api/v1/models?output_modalities=transcription&zdr=true";
 const isApiKey = Schema.is(CloudSpeechApiKey);
@@ -220,12 +242,13 @@ const XAI_SPEECH_RATE = 24_000;
 const SYNTHESIS_STALL_TIMEOUT = "30 seconds";
 
 function elevenLabsAudioBody(
+  model: string,
   audio: ArrayBuffer,
   language: string,
   options: SpeechTranscriptionOptions,
 ) {
   const form = new FormData();
-  form.set("model_id", endpoints.elevenlabs.model);
+  form.set("model_id", model);
   if (language !== "auto") form.set("language_code", language);
   // Scribe accepts key terms of up to 50 characters and five words.
   for (const term of speechRecognitionWords(
@@ -363,12 +386,14 @@ export const layer = Layer.effect(
       (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
     );
     const configured = Effect.fn("CloudSpeech.configured")(function* (warm?: CloudSpeechProvider) {
-      const { openai, xai, openrouter, elevenlabs } = yield* credentials;
+      const { openai, xai, openrouter, elevenlabs, deepgram, assemblyai } = yield* credentials;
       const keys: CloudSpeechKeys = {
         openai: Boolean(openai),
         xai: Boolean(xai),
         openrouter: Boolean(openrouter),
         elevenlabs: Boolean(elevenlabs),
+        deepgram: Boolean(deepgram),
+        assemblyai: Boolean(assemblyai),
       };
       // Warm the public ZDR catalog while the user records so stopping does not wait on a cold fetch.
       if (warm === "openrouter" && keys.openrouter) {
@@ -792,6 +817,66 @@ export const layer = Layer.effect(
         },
       });
     });
+    const assemblyTranscript = Effect.fn("CloudSpeech.assemblyTranscript")(function* (
+      model: string,
+      upload: HttpClientResponse.HttpClientResponse,
+      key: string,
+      language: string,
+    ) {
+      const provider = "assemblyai";
+      const unavailable = () => new CloudSpeechError({ provider, reason: "unavailable" });
+      const { upload_url } = yield* HttpClientResponse.schemaBodyJson(
+        Schema.Struct({ upload_url: Schema.NonEmptyString }),
+      )(upload).pipe(Effect.mapError(unavailable));
+      const job = (request: HttpClientRequest.HttpClientRequest) =>
+        execute(request.pipe(authorize(provider, key))).pipe(
+          Effect.mapError(unavailable),
+          Effect.flatMap((response) =>
+            response.status >= 200 && response.status < 300
+              ? HttpClientResponse.schemaBodyJson(AssemblyJob)(response).pipe(
+                  Effect.mapError(unavailable),
+                )
+              : Effect.fail(
+                  new CloudSpeechError({
+                    provider,
+                    reason:
+                      response.status === 429
+                        ? "rate-limit"
+                        : [401, 402, 403].includes(response.status)
+                          ? "rejected-key"
+                          : "unavailable",
+                  }),
+                ),
+          ),
+        );
+      const created = yield* job(
+        HttpClientRequest.post(assemblyBase + "/transcript").pipe(
+          HttpClientRequest.bodyJsonUnsafe({
+            audio_url: upload_url,
+            speech_models: [model],
+            ...(language === "auto" ? { language_detection: true } : { language_code: language }),
+          }),
+        ),
+      );
+      const url = assemblyBase + "/transcript/" + encodeURIComponent(created.id);
+      return yield* Effect.gen(function* () {
+        let result = created;
+        while (result.status === "queued" || result.status === "processing") {
+          yield* Effect.sleep("1 second");
+          result = yield* job(HttpClientRequest.get(url));
+        }
+        if (result.status === "error" || result.text == null) return yield* unavailable();
+        return result.text;
+      }).pipe(
+        Effect.ensuring(
+          execute(HttpClientRequest.delete(url).pipe(authorize(provider, key))).pipe(
+            Effect.timeout("2 seconds"),
+            Effect.ignore,
+          ),
+        ),
+      );
+    });
+
     const transcribe = Effect.fn("CloudSpeech.transcribe")(
       function* (
         provider: CloudSpeechProvider,
@@ -804,6 +889,15 @@ export const layer = Layer.effect(
         if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
         if (provider === "openrouter" && (!model || !isModelId(model)))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
+        const choices = DIRECT_SPEECH_MODELS[provider];
+        const selected = model ?? choices[0]?.id;
+        if (
+          provider !== "openrouter" &&
+          selected &&
+          !choices.some((choice) => choice.id === selected)
+        )
+          return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
+        const directModel = selected?.split("/")[1];
         // PCM16 goes straight into the WAV container without a Float32 widening round-trip.
         const wavInput = yield* Effect.try({
           try: (): Float32Array | { readonly s16le: Uint8Array } => {
@@ -828,13 +922,22 @@ export const layer = Layer.effect(
           (reason, cause) => new CloudSpeechError({ provider, reason, cause }),
         );
         const audio = encodeSpeechWav(wavInput).buffer;
-        const request = HttpClientRequest.post(endpoints[provider].url).pipe(
+        const url = new URL(endpoints[provider].url);
+        if (provider === "deepgram") {
+          url.searchParams.set("model", directModel!);
+          url.searchParams.set("smart_format", "true");
+          if (language === "auto") url.searchParams.set("detect_language", "true");
+          else url.searchParams.set("language", language);
+        }
+        const request = HttpClientRequest.post(url.href).pipe(
           authorize(provider, key),
-          provider === "openrouter"
-            ? openRouterBody(model!, audio, language)
-            : provider === "elevenlabs"
-              ? elevenLabsAudioBody(audio, language, options)
-              : audioBody(provider, audio, language, options),
+          provider === "deepgram" || provider === "assemblyai"
+            ? HttpClientRequest.bodyUint8Array(new Uint8Array(audio), "audio/wav")
+            : provider === "openrouter"
+              ? openRouterBody(model!, audio, language)
+              : provider === "elevenlabs"
+                ? elevenLabsAudioBody(directModel!, audio, language, options)
+                : audioBody(provider, audio, language, options),
         );
         const unavailable = (cause: unknown) =>
           new CloudSpeechError({ provider, reason: "unavailable", cause });
@@ -859,9 +962,22 @@ export const layer = Layer.effect(
                     ? "model-unavailable"
                     : "unavailable",
           } as const;
-        const { text } = yield* HttpClientResponse.schemaBodyJson(
-          EnvironmentSpeechTranscriptionResult,
-        )(response).pipe(Effect.mapError(unavailable));
+        const text =
+          provider === "assemblyai"
+            ? yield* assemblyTranscript(directModel!, response, key, language)
+            : provider === "deepgram"
+              ? yield* HttpClientResponse.schemaBodyJson(DeepgramTranscript)(response).pipe(
+                  Effect.mapError(unavailable),
+                  Effect.flatMap(({ results }) => {
+                    const transcript = results.channels[0]?.alternatives[0]?.transcript;
+                    return transcript === undefined
+                      ? Effect.fail(unavailable("Missing transcript"))
+                      : Effect.succeed(transcript);
+                  }),
+                )
+              : (yield* HttpClientResponse.schemaBodyJson(EnvironmentSpeechTranscriptionResult)(
+                  response,
+                ).pipe(Effect.mapError(unavailable))).text;
         const corrected = applySpeechAliases(text, options.speechCustomWords);
         return (
           options.speechRemoveFillerWords

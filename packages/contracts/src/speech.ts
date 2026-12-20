@@ -9,19 +9,30 @@ export const CloudSpeechApiKey = TrimmedNonEmptyString.check(
   Schema.isPattern(/^(?![a-z][a-z\d+.-]*:\/\/)[!-~]+$/i),
 );
 
-export const CloudSpeechProvider = Schema.Literals(["openai", "xai", "openrouter", "elevenlabs"]);
+export const CloudSpeechProvider = Schema.Literals([
+  "openai",
+  "xai",
+  "openrouter",
+  "elevenlabs",
+  "deepgram",
+  "assemblyai",
+]);
 export type CloudSpeechProvider = typeof CloudSpeechProvider.Type;
 export const CLOUD_SPEECH_LABELS = {
   openai: "OpenAI",
   xai: "Grok Voice Transcribe",
   openrouter: "OpenRouter",
   elevenlabs: "ElevenLabs",
+  deepgram: "Deepgram",
+  assemblyai: "AssemblyAI",
 } as const;
 export const CLOUD_SPEECH_PROVIDER_NAMES = {
   openai: "OpenAI",
   xai: "xAI",
   openrouter: "OpenRouter",
   elevenlabs: "ElevenLabs",
+  deepgram: "Deepgram",
+  assemblyai: "AssemblyAI",
 } as const;
 /** Servers that predate OpenRouter report only the first two providers. */
 export const CloudSpeechKeys = Schema.Struct({
@@ -29,6 +40,8 @@ export const CloudSpeechKeys = Schema.Struct({
   xai: Schema.Boolean,
   openrouter: Schema.optionalKey(Schema.Boolean),
   elevenlabs: Schema.optionalKey(Schema.Boolean),
+  deepgram: Schema.optionalKey(Schema.Boolean),
+  assemblyai: Schema.optionalKey(Schema.Boolean),
 });
 export type CloudSpeechKeys = typeof CloudSpeechKeys.Type;
 
@@ -96,6 +109,24 @@ export type CloudSpeechModelId = typeof CloudSpeechModelId.Type;
 export const DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL = "openai/whisper-large-v3-turbo";
 export const CloudSpeechModel = Schema.Struct({ id: CloudSpeechModelId, name: Schema.String });
 export type CloudSpeechModel = typeof CloudSpeechModel.Type;
+/** The first entry is the default for a grant saved before model selection. */
+export const DIRECT_SPEECH_MODELS: Record<CloudSpeechProvider, readonly CloudSpeechModel[]> = {
+  deepgram: [
+    { id: "deepgram/nova-3", name: "Nova-3" },
+    { id: "deepgram/nova-2", name: "Nova-2" },
+  ],
+  assemblyai: [
+    { id: "assemblyai/assemblyai-stt-3-7", name: "AssemblyAI STT 3.7" },
+    { id: "assemblyai/universal-2", name: "Universal-2" },
+  ],
+  elevenlabs: [
+    { id: "elevenlabs/scribe_v3", name: "Scribe v3" },
+    { id: "elevenlabs/scribe_v2", name: "Scribe v2" },
+  ],
+  openrouter: [],
+  openai: [],
+  xai: [],
+};
 export const CloudSpeechModels = Schema.Struct({ models: Schema.Array(CloudSpeechModel) });
 export type CloudSpeechModels = typeof CloudSpeechModels.Type;
 

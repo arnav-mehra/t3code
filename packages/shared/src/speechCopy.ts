@@ -8,6 +8,10 @@ export function cloudSpeechDisclosure(
   environment: string,
   resolve: M = mSource,
 ) {
+  if (provider === "assemblyai" || provider === "deepgram")
+    return resolve(
+      msg`After you stop, ${{ environment }} sends your recording to ${{ provider: CLOUD_SPEECH_PROVIDER_NAMES[provider] }}.`,
+    );
   return provider === "openrouter"
     ? resolve(
         msg`After you stop, ${{ environment }} sends the recording to OpenRouter. OpenRouter chooses who runs your model. T3 requests zero data retention; your OpenRouter account may allow safety retention.`,

@@ -15,6 +15,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  DIRECT_SPEECH_MODELS,
   CloudSpeechApiKey,
   DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL,
   CLOUD_SPEECH_LABELS,
@@ -181,6 +182,8 @@ export function CloudVoiceConfiguration({
   const name = CLOUD_SPEECH_LABELS[provider];
   const company = CLOUD_SPEECH_PROVIDER_NAMES[provider];
   const routed = provider === "openrouter";
+  const directModels = DIRECT_SPEECH_MODELS[provider];
+  const [chosen, setChosen] = useState(directModels[0]?.id);
   const formId = useId();
   const prepared = Option.getOrNull(usePreparedConnection(id));
   const canUse = useEnvironmentScope(id, AuthOrchestrationOperateScope);
@@ -237,7 +240,12 @@ export function CloudVoiceConfiguration({
           environmentId: id,
           model: currentModel ?? DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL,
         }
-      : { kind: "cloud", provider: provider as "openai" | "xai", environmentId: id };
+      : {
+          kind: "cloud",
+          provider: provider as Exclude<CloudSpeechProvider, "openrouter">,
+          environmentId: id,
+          ...(chosen ? { model: chosen } : {}),
+        };
   const enable = () => chooseAudioDestination(destination());
   const canSubmit = routed ? keyReady && (!active || keyChanged) : credential !== undefined;
 
@@ -353,6 +361,16 @@ export function CloudVoiceConfiguration({
         </DialogHeader>
         {!remove && (
           <DialogPanel>
+            {!active && chosen && (
+              <DirectModelPicker
+                provider={provider}
+                value={chosen}
+                onChange={(next) => {
+                  if (next) setChosen(next);
+                }}
+                disabled={busy}
+              />
+            )}
             {!connected ? (
               <p>
                 <T>
@@ -500,5 +518,31 @@ export function CloudVoiceConfiguration({
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+export function DirectModelPicker({
+  provider,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  provider: CloudSpeechProvider;
+  value: string;
+  onChange: (model: string) => void;
+  disabled?: boolean;
+}) {
+  const gt = useGT();
+  return (
+    <CatalogCombobox
+      items={DIRECT_SPEECH_MODELS[provider]}
+      value={value}
+      onChange={onChange}
+      id="voice-direct-model"
+      label={gt({ context: "speech-to-text model setting" })`Model`}
+      disabled={disabled}
+      placeholder={gt`Search transcription models`}
+      empty={<T>No transcription model matches.</T>}
+    />
   );
 }

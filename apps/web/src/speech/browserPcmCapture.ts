@@ -86,31 +86,34 @@ export function createBrowserPcmCapture(
       chunks = [];
       const microphoneId = await input.getMicrophoneId();
       captureSignal.throwIfAborted();
-      const captured = await new Promise<MediaStream>((resolve, reject) => {
-        const onAbort = () => reject(captureSignal.reason);
-        const permission = requestMicrophone(microphoneId, captureSignal);
-        captureSignal.addEventListener("abort", onAbort, { once: true });
-        void permission.then(
-          (media) => {
-            captureSignal.removeEventListener("abort", onAbort);
-            if (captureSignal.aborted) media.getTracks().forEach((track) => track.stop());
-            else resolve(media);
-          },
-          (error: unknown) => {
-            captureSignal.removeEventListener("abort", onAbort);
-            reject(error);
-          },
-        );
-      });
-      if (captureSignal.aborted) {
-        captured.getTracks().forEach((track) => track.stop());
-        captureSignal.throwIfAborted();
-      }
-      stream = captured;
+      // Load the processor during microphone startup. Do not open a device before a user press.
+      const context = new AudioContext();
+      audioContext = context;
       try {
-        const context = new AudioContext();
-        audioContext = context;
-        await context.audioWorklet.addModule(workletUrl);
+        const moduleReady = context.audioWorklet.addModule(workletUrl);
+        void moduleReady.catch(() => {});
+        const captured = await new Promise<MediaStream>((resolve, reject) => {
+          const onAbort = () => reject(captureSignal.reason);
+          const permission = requestMicrophone(microphoneId, captureSignal);
+          captureSignal.addEventListener("abort", onAbort, { once: true });
+          void permission.then(
+            (media) => {
+              captureSignal.removeEventListener("abort", onAbort);
+              if (captureSignal.aborted) media.getTracks().forEach((track) => track.stop());
+              else resolve(media);
+            },
+            (error: unknown) => {
+              captureSignal.removeEventListener("abort", onAbort);
+              reject(error);
+            },
+          );
+        });
+        if (captureSignal.aborted) {
+          captured.getTracks().forEach((track) => track.stop());
+          captureSignal.throwIfAborted();
+        }
+        stream = captured;
+        await moduleReady;
         captureSignal.throwIfAborted();
         const node = new AudioWorkletNode(context, "t3-pcm-capture", { channelCount: 1 });
         worklet = node;

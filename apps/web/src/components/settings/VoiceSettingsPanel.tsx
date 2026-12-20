@@ -21,6 +21,7 @@ import {
   AuthSettingsWriteScope,
   CLOUD_SPEECH_LABELS,
   CloudSpeechProvider,
+  DIRECT_SPEECH_MODELS,
   DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL,
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
   type EnvironmentId,
@@ -125,7 +126,11 @@ import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { MicrophoneOrderList } from "./MicrophoneOrderList";
 import { MicrophoneTest } from "./MicrophoneTest";
-import { CloudVoiceConfiguration, OpenRouterDictationModel } from "./CloudVoiceConfiguration";
+import {
+  CloudVoiceConfiguration,
+  DirectModelPicker,
+  OpenRouterDictationModel,
+} from "./CloudVoiceConfiguration";
 import { ModelBenchmarks, orderSpeechLanguages } from "./SpeechModelComparison";
 import { languageLabel, SpeechLanguageSelect } from "./SpeechLanguageSelect";
 import { filterSpeechModels, type SpeechModelSort } from "./speechModelBrowser";
@@ -1748,6 +1753,31 @@ export function VoiceSettingsPanel() {
             close={() => setPendingCloud(null)}
           />
         )}
+        {destination.cloudProvider &&
+          destination.cloudProvider !== "openrouter" &&
+          destination.environmentId &&
+          DIRECT_SPEECH_MODELS[destination.cloudProvider].length > 0 && (
+            <SettingsRow
+              title={gt({ context: "speech-to-text model setting" })`Model`}
+              devicePreference
+              control={
+                <div className="w-64 max-w-full">
+                  <DirectModelPicker
+                    provider={destination.cloudProvider}
+                    value={
+                      destination.cloudModel ??
+                      DIRECT_SPEECH_MODELS[destination.cloudProvider][0]!.id
+                    }
+                    onChange={(model) => {
+                      const { cloudProvider: provider, environmentId } = destination;
+                      if (provider && provider !== "openrouter" && environmentId && model)
+                        chooseAudioDestination({ kind: "cloud", provider, environmentId, model });
+                    }}
+                  />
+                </div>
+              }
+            />
+          )}
         {destination.cloudProvider === "openrouter" && destination.environmentId && (
           <SettingsRow
             title={gt({ context: "speech-to-text model setting" })`Model`}

@@ -5,7 +5,7 @@ import {
   type CloudSpeechProvider,
   type ReadAloudSettings,
 } from "@t3tools/contracts";
-import { CpuIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
+import { AudioLinesIcon, CloudIcon, CpuIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderPackageIcon } from "../chat/ProviderPackageIcon";
 
@@ -14,6 +14,8 @@ export function SpeechProviderIcon({
 }: {
   provider: CloudSpeechProvider | ReadAloudSettings["provider"];
 }) {
+  if (provider === "deepgram") return <AudioLinesIcon aria-hidden className="size-4 shrink-0" />;
+  if (provider === "assemblyai") return <CloudIcon aria-hidden className="size-4 shrink-0" />;
   if (provider === "off") return <VolumeXIcon aria-hidden className="size-4 shrink-0" />;
   if (provider === "system") return <Volume2Icon aria-hidden className="size-4 shrink-0" />;
   if (provider === "local") return <CpuIcon aria-hidden className="size-4 shrink-0" />;
