@@ -134,6 +134,7 @@ const mocks = vi.hoisted(() => ({
   contents: vi.fn(),
   paged: false,
   shortPages: false,
+  holdNextPage: false,
   withTestFile: false,
   onlyTestFiles: false,
   whitespaceOnly: false,
@@ -149,6 +150,14 @@ function deliverViewedPaths(paths: ReadonlySet<string> | null) {
   for (const listener of mocks.viewedListeners) listener();
 }
 
+vi.mock(import("~/lib/observeIntersection"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    observeIntersection: (...args: Parameters<typeof actual.observeIntersection>) =>
+      mocks.holdNextPage ? () => {} : actual.observeIntersection(...args),
+  };
+});
 vi.mock(import("~/state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: (() => mocks.contents) as never,
@@ -265,6 +274,7 @@ function setup({ paged }: { paged: boolean }) {
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   mocks.paged = paged;
   mocks.shortPages = false;
+  mocks.holdNextPage = false;
   mocks.withTestFile = false;
   mocks.onlyTestFiles = false;
   mocks.whitespaceOnly = false;
@@ -786,4 +796,33 @@ it.each(["doc.py", "doc.ts"])("loads syntax context only after expanding %s", as
       );
     expect(keyword?.style.color).not.toBe(comment?.style.color);
   });
+});
+
+it("places the plus right after the file count while more diff pages remain", async () => {
+  const { environmentId } = setup({ paged: true });
+  mocks.shortPages = true;
+  mocks.holdNextPage = true;
+  deliverViewedPaths(new Set(["late.ts"]));
+  const partialDetail: PullRequestDetailView = {
+    ...detail,
+    changedFiles: 0,
+    capabilities: { ...detail.capabilities, viewedFiles: "environment" },
+  };
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[900px]";
+  await using screen = await render(
+    <PullRequestCodeTab
+      scrollerRef={() => {}}
+      environmentId={environmentId}
+      reference={partialDetail}
+      detail={partialDetail}
+      selectedCommitOid={null}
+      onSelectedCommitChange={() => {}}
+      onRefresh={() => {}}
+    />,
+    { container },
+  );
+
+  await expect.element(screen.getByText("2+ files", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("0+ / 2+", { exact: true })).toBeVisible();
 });
