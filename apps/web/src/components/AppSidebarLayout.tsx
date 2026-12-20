@@ -2,6 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -43,7 +45,6 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
-import { DotButton, DotPanel } from "./DotPanel";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -58,6 +59,7 @@ import {
 } from "./threadSidebarWidth";
 import {
   Sidebar,
+  SidebarMenuButton,
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
@@ -69,6 +71,28 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+
+const DOT_NAME = "ChatGPT Dot";
+const DotPanel = lazy(() => import("./DotPanel"));
+
+function DotButton({ open, toggle }: { open: boolean; toggle: () => void }) {
+  const { setOpenMobile } = useSidebar();
+  return (
+    <SidebarMenuButton
+      isActive={open}
+      type="button"
+      aria-pressed={open}
+      onClick={() => {
+        setOpenMobile(false);
+        toggle();
+      }}
+      className="mt-1"
+    >
+      <span aria-hidden className="size-3 rounded-full bg-linear-to-br from-info to-primary" />
+      {DOT_NAME}
+    </SidebarMenuButton>
+  );
+}
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -438,6 +462,8 @@ export function AppSidebarLayout({
     void router.navigate({ to: "/dot" });
   };
   const closeDot = () => {
+    // Only explicit close discards the webview. Visiting another thread keeps it alive.
+    setDotMounted(false);
     if (router.history.canGoBack()) router.history.back();
     else void router.navigate({ to: "/", replace: true });
   };
@@ -531,7 +557,9 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         {isElectron && (dotMounted || dotOpen) ? (
-          <DotPanel visible={dotOpen} close={closeDot} />
+          <Suspense fallback={null}>
+            <DotPanel name={DOT_NAME} visible={dotOpen} close={closeDot} />
+          </Suspense>
         ) : null}
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />

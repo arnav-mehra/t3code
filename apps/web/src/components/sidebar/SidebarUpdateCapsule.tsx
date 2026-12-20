@@ -3,6 +3,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
+import { whileDocumentVisible } from "~/lib/documentActivity";
 import { cn } from "~/lib/utils";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentUpdateStatesAtom } from "~/state/server";
@@ -30,8 +31,11 @@ function useNow(intervalMs: number | null): number {
   const step = intervalMs ?? 60_000;
   const subscribe = (onChange: () => void) => {
     if (intervalMs === null) return () => {};
-    const timer = setInterval(onChange, intervalMs);
-    return () => clearInterval(timer);
+    return whileDocumentVisible((resumed) => {
+      if (resumed) onChange();
+      const timer = setInterval(onChange, intervalMs);
+      return () => clearInterval(timer);
+    });
   };
   return useSyncExternalStore(subscribe, () => Math.floor(Date.now() / step) * step);
 }

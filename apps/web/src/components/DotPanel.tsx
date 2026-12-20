@@ -5,32 +5,20 @@ import { ensureLocalApi } from "../localApi";
 import { cn } from "../lib/utils";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
-import { SidebarInset, SidebarMenuButton, useSidebar } from "./ui/sidebar";
+import { SidebarInset } from "./ui/sidebar";
 import { Button } from "./ui/button";
 
 const home = "https://chatgpt.com/dots";
-const name = "ChatGPT Dot";
 
-export function DotButton({ open, toggle }: { open: boolean; toggle: () => void }) {
-  const { setOpenMobile } = useSidebar();
-  return (
-    <SidebarMenuButton
-      isActive={open}
-      type="button"
-      aria-pressed={open}
-      onClick={() => {
-        setOpenMobile(false);
-        toggle();
-      }}
-      className="mt-1"
-    >
-      <span aria-hidden className="size-3 rounded-full bg-linear-to-br from-info to-primary" />
-      {name}
-    </SidebarMenuButton>
-  );
-}
-
-export function DotPanel({ visible, close }: { visible: boolean; close: () => void }) {
+export default function DotPanel({
+  name,
+  visible,
+  close,
+}: {
+  name: string;
+  visible: boolean;
+  close: () => void;
+}) {
   const gt = useGT();
   const [source, setSource] = useState(home);
   const [generation, setGeneration] = useState(0);

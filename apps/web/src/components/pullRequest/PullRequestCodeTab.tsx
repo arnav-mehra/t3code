@@ -471,6 +471,8 @@ function PullRequestCodeTab({
   onRefresh,
   refreshToken = 0,
   backgroundRefreshToken = 0,
+  pollToken = 0,
+  diffRevision = null,
   revealRequest = null,
   revealUrl,
   onRevealSettled,
@@ -491,6 +493,8 @@ function PullRequestCodeTab({
   onRefresh: () => void;
   refreshToken?: number;
   backgroundRefreshToken?: number;
+  pollToken?: number;
+  diffRevision?: string | null;
   /** A clicked link to a file or line range, until onRevealSettled reports it shown. */
   revealUrl?: string | undefined;
   onRevealSettled?: ((revealUrl: string) => void) | undefined;
@@ -535,6 +539,7 @@ function PullRequestCodeTab({
     readonly key: string;
     readonly cursor: string | null;
     readonly slices: ReadonlyArray<DiffSlice>;
+    readonly revision?: string | null;
   }>({ key: "", cursor: null, slices: NO_SLICES });
 
   const referenceKey = pullRequestReviewKey(reference);
@@ -577,20 +582,27 @@ function PullRequestCodeTab({
   }
 
   const loadedSlices = sliceState.key === scopeKey ? sliceState.slices : NO_SLICES;
-  const cursor = sliceState.key === scopeKey ? sliceState.cursor : null;
+  // Keep the previous patch on screen while the new comparison loads, but never
+  // send its pagination cursor or reuse a persisted page from another revision.
+  const revision = commit ?? diffRevision;
+  const firstPageInput = {
+    ...reference,
+    ...(commit !== null ? { commit } : diffRevision ? { cacheRevision: diffRevision } : {}),
+  };
+  const cursor =
+    sliceState.key === scopeKey && (sliceState.revision ?? null) === revision
+      ? sliceState.cursor
+      : null;
   const diffQuery = useEnvironmentQuery(
     pullRequestEnvironment.diff({
       environmentId,
-      input: {
-        ...reference,
-        ...(cursor === null ? {} : { cursor }),
-        ...(commit === null ? {} : { commit }),
-      },
+      input: { ...firstPageInput, ...(cursor === null ? {} : { cursor }) },
     }),
     messages,
   );
   const [appliedPage, setAppliedPage] = useState<{
     readonly data: typeof diffQuery.data;
+    readonly revision: string | null;
     readonly cursor: string | null;
     readonly scopeKey: string;
   } | null>(null);
@@ -598,12 +610,16 @@ function PullRequestCodeTab({
   if (
     data !== null &&
     (appliedPage?.data !== data ||
+      appliedPage.revision !== revision ||
       appliedPage.cursor !== cursor ||
       appliedPage.scopeKey !== scopeKey)
   ) {
-    setAppliedPage({ data, cursor, scopeKey });
+    setAppliedPage({ data, cursor, scopeKey, revision });
     setSliceState((previous) => {
-      const slices = previous.key === scopeKey ? previous.slices : NO_SLICES;
+      const slices =
+        previous.key === scopeKey && (previous.revision ?? null) === revision
+          ? previous.slices
+          : NO_SLICES;
       const next = {
         source: data,
         cursor,
@@ -614,7 +630,7 @@ function PullRequestCodeTab({
       };
       const index = slices.findIndex((slice) => slice.cursor === cursor);
       if (index === -1) {
-        return { key: scopeKey, cursor, slices: [...slices, next] };
+        return { key: scopeKey, revision, cursor, slices: [...slices, next] };
       }
       const existing = slices[index];
       if (
@@ -637,13 +653,13 @@ function PullRequestCodeTab({
         return previous;
       }
       // Drop later slices when replacing a changed page; their cursors target the old diff.
-      return { key: scopeKey, cursor, slices: [...slices.slice(0, index), next] };
+      return { key: scopeKey, revision, cursor, slices: [...slices.slice(0, index), next] };
     });
   }
   const refreshFirstDiffPage = useAtomRefresh(
     pullRequestEnvironment.diff({
       environmentId,
-      input: { ...reference, ...(commit === null ? {} : { commit }) },
+      input: firstPageInput,
     }),
   );
   const reviewKey = referenceKey;
@@ -684,10 +700,14 @@ function PullRequestCodeTab({
     readonly shownKeys: ReadonlyMap<string, string>;
   }>({ scope: "", paths: NO_PATHS, shownKeys: new Map() });
   const withheldPaths = withheldLoads.scope === scopeKey ? withheldLoads.paths : NO_PATHS;
-  const withheldInput = { ...reference, ...(commit === null ? {} : { commit }) };
   const atomRegistry = useContext(RegistryContext);
+  const withheldResults = useAtomValue(
+    withheldFileDiffsAtom(
+      JSON.stringify({ environmentId, input: firstPageInput, paths: withheldPaths }),
+    ),
+  );
   const withheldFileDiff = (path: string) =>
-    pullRequestEnvironment.diff({ environmentId, input: { ...withheldInput, path } });
+    pullRequestEnvironment.diff({ environmentId, input: { ...firstPageInput, path } });
   const refreshWithheldFiles = useEffectEvent(() => {
     for (const path of withheldPaths) atomRegistry.refresh(withheldFileDiff(path));
   });
@@ -704,17 +724,33 @@ function PullRequestCodeTab({
     refreshWithheldFiles();
     refreshFilesViewed();
   }, [refreshToken, scopeKey, refreshFirstDiffPage, refreshFilesViewed]);
-  const appliedBackgroundRefreshToken = useRef(backgroundRefreshToken);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a background refresh token refetches the first diff page and viewed files while keeping slices
+  // Viewed flags can change independently of the code. Keep polling them, but only
+  // reload patches for a new comparison, a turn, a failed read or a host without both refs.
+  const appliedRefresh = useRef({ backgroundRefreshToken, pollToken, revision });
+  const retryDiff =
+    diffQuery.error !== null ||
+    loadedSlices.length === 0 ||
+    withheldResults.some((result) => result._tag === "Failure");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- revalidate in place so open drafts and scroll survive a new comparison
   useEffect(() => {
-    if (appliedBackgroundRefreshToken.current === backgroundRefreshToken) return;
-    appliedBackgroundRefreshToken.current = backgroundRefreshToken;
-    // Keeping slices mounted preserves scroll; the page merge invalidates changed pages.
+    const previous = appliedRefresh.current;
+    const turn = previous.backgroundRefreshToken !== backgroundRefreshToken;
+    if (!turn && previous.pollToken === pollToken && previous.revision === revision) return;
+    appliedRefresh.current = { backgroundRefreshToken, pollToken, revision };
+    refreshFilesViewed();
+    // A new key already starts its own query, including any expanded withheld files.
+    if (!turn && revision !== null && (previous.revision !== revision || !retryDiff)) return;
     setSliceState((previous) => ({ ...previous, cursor: null }));
     refreshFirstDiffPage();
     refreshWithheldFiles();
-    refreshFilesViewed();
-  }, [backgroundRefreshToken, refreshFirstDiffPage, refreshFilesViewed]);
+  }, [
+    backgroundRefreshToken,
+    pollToken,
+    revision,
+    retryDiff,
+    refreshFirstDiffPage,
+    refreshFilesViewed,
+  ]);
 
   const codeViewReveal = useCodeViewFileReveal();
   const answeredRevealNonce = useRef<number | null>(null);
@@ -723,7 +759,7 @@ function PullRequestCodeTab({
     environmentId,
     reference,
     commit,
-    cacheKey: `pull-request:${referenceKey}:${detail.updatedAt}:${commit ?? "all"}`,
+    cacheKey: `pull-request:${referenceKey}:${revision ?? detail.updatedAt}:${commit ?? "all"}`,
   });
   const completionScope = pullRequestCompletionScope(detail, environmentId, reference);
   const hostReview = detail.capabilities.review;
@@ -743,11 +779,6 @@ function PullRequestCodeTab({
     sourceFileStats,
   } = diffModel(loadedSlices, `pull-request:${scopeKey}:${ignoreWhitespace}`, ignoreWhitespace);
   const pagedFiles = orderPullRequestFiles(defaultFiles, settings.pullRequestFileOrder);
-  const withheldResults = useAtomValue(
-    withheldFileDiffsAtom(
-      JSON.stringify({ environmentId, input: withheldInput, paths: withheldPaths }),
-    ),
-  );
   // A refetch keeps showing the last patch, whose lines may not exist at the new head.
   const withheldRefetching = withheldResults.some((result) => result.waiting);
   const withheldStatuses = new Map<string, WithheldFileStatus>();

@@ -2457,6 +2457,7 @@ const make = Effect.gen(function* () {
               ? {}
               : { headRepositoryNameWithOwner: changeRequest.headRepositoryNameWithOwner }),
             ...(changeRequest.headSha ? { headSha: changeRequest.headSha } : {}),
+            ...(changeRequest.baseSha ? { baseSha: changeRequest.baseSha } : {}),
             baseBranch: changeRequest.baseBranch,
             createdAt: changeRequest.createdAt,
             updatedAt: changeRequest.updatedAt,
@@ -4360,13 +4361,19 @@ const make = Effect.gen(function* () {
     }),
   );
   const readDiff = (input: PullRequestDiffInput) => {
+    const reference = refCacheKey(input);
+    const detail = lastGoodDetail.peek(reference);
+    // The target branch can move without changing the PR's updatedAt.
+    const revision = JSON.stringify([
+      lastGoodSummary.peek(reference)?.updatedAt,
+      detail?.headSha,
+      detail?.baseSha,
+    ]);
     const key = JSON.stringify([
-      refCacheKey(input),
+      reference,
       input.cursor ?? null,
       input.commit ?? null,
-      input.commit === undefined
-        ? (lastGoodSummary.peek(refCacheKey(input))?.updatedAt ?? null)
-        : null,
+      input.commit === undefined ? revision : null,
       input.path ?? null,
     ]);
     const evictDiffs = Cache.entries(diffCache).pipe(

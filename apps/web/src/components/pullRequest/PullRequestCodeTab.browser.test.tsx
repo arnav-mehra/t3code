@@ -80,16 +80,18 @@ const diffAtoms = await vi.hoisted(async () => {
           .join(""),
       }),
     ),
-    testFileDiffAtom: Atom.make(() =>
-      AsyncResult.success({
-        patch:
-          filePatch("early-0.ts") +
-          filePatch("early-1.test.ts", "testOnly()") +
-          filePatch("early-2.generated.ts") +
-          (mocks.refreshed ? filePatch("early-3.ts") : ""),
-        truncated: false,
-        nextCursor: null,
-      }),
+    testFileDiffAtom: Atom.family((_revision: string) =>
+      Atom.make(() =>
+        AsyncResult.success({
+          patch:
+            filePatch("early-0.ts") +
+            filePatch("early-1.test.ts", "testOnly()") +
+            filePatch("early-2.generated.ts") +
+            (mocks.refreshed ? filePatch("early-3.ts") : ""),
+          truncated: false,
+          nextCursor: null,
+        }),
+      ),
     ),
     pagedDiffAtom,
   };
@@ -158,13 +160,17 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
     ...actual,
     pullRequestEnvironment: {
       ...actual.pullRequestEnvironment,
-      diff: (({ input }: { input: { cursor?: string; commit?: string } }) => {
+      diff: (({
+        input,
+      }: {
+        input: { cursor?: string; commit?: string; cacheRevision?: string };
+      }) => {
         mocks.diffCommits.push(input.commit);
         if (mocks.paged) return pagedDiffAtom(mocks.shortPages)(input.cursor ?? "first");
         if (mocks.onlyTestFiles) return onlyTestFilesDiffAtom;
         if (mocks.whitespaceOnly) return whitespaceOnlyDiffAtom;
         if (mocks.withLeadingSpaceFile) return leadingSpaceDiffAtom;
-        return mocks.withTestFile ? testFileDiffAtom : diffAtom;
+        return mocks.withTestFile ? testFileDiffAtom(input.cacheRevision ?? "") : diffAtom;
       }) as never,
     },
   };
@@ -276,6 +282,33 @@ const tabIn =
       onRevealSettled={onRevealSettled}
     />
   );
+
+it("skips unchanged polls but updates when only the base of a comparison changes", async () => {
+  const { environmentId } = setup({ paged: false });
+  mocks.withTestFile = true;
+  const code = (pollToken: number, diffRevision: string) => (
+    <PullRequestCodeTab
+      scrollerRef={() => {}}
+      environmentId={environmentId}
+      reference={detail}
+      detail={detail}
+      selectedCommitOid={null}
+      onSelectedCommitChange={() => {}}
+      onRefresh={() => {}}
+      pollToken={pollToken}
+      diffRevision={diffRevision}
+    />
+  );
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[900px]";
+  await using screen = await render(code(0, "base:head"), { container });
+  await expect.element(screen.getByText("3 files", { exact: true })).toBeVisible();
+  mocks.refreshed = true;
+  await screen.rerender(code(1, "base:head"));
+  await expect.element(screen.getByText("3 files", { exact: true })).toBeVisible();
+  await screen.rerender(code(1, "new-base:head"));
+  await expect.element(screen.getByText("4 files", { exact: true })).toBeVisible();
+});
 
 it("keeps the diff after a refresh that brings back the same page", async () => {
   const { tab } = setup({ paged: false });

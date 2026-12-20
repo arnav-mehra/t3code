@@ -95,6 +95,7 @@ fragment PullRequestCoreFields on PullRequest {
   headRefName
   baseRefName
   headRefOid
+  baseRefOid
   isCrossRepository
   maintainerCanModify
   headRepositoryOwner {

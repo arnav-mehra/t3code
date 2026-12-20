@@ -619,11 +619,18 @@ export function PullRequestDetailPanel({
   } else if (!tabMountState.tabs.has(tab)) {
     setTabMountState({ key: tabScopeKey, tabs: new Set(tabMountState.tabs).add(tab) });
   }
+  const diffRevision =
+    !detailQuery.error && detailQuery.data?.baseSha && detailQuery.data.headSha
+      ? [detailQuery.data.baseSha, detailQuery.data.headSha].join(":")
+      : null;
   // A pointer on the Code tab reads the page it opens on; only intent costs the host a read.
   const [codeIntentKey, setCodeIntentKey] = useState<string | null>(null);
   useEnvironmentQuery(
     codeIntentKey === pullRequestKey && !mountedTabs.has("code")
-      ? pullRequestEnvironment.diff({ environmentId, input: { ...reference } })
+      ? pullRequestEnvironment.diff({
+          environmentId,
+          input: { ...reference, ...(diffRevision ? { cacheRevision: diffRevision } : {}) },
+        })
       : null,
   );
   // Scoped to the pull request key so query updates keep tab handlers stable
@@ -869,7 +876,8 @@ export function PullRequestDetailPanel({
       // Interrupting a mutation's activity refresh can leave SWR displaying stale data.
       setActivityRevision(next);
       setActivityRevalidations((count) => count + 1);
-      setRefreshToken((token) => token + 1);
+      // With both refs available, the code tab tracks the patch independently of comments.
+      if (diffRevision === null) setRefreshToken((token) => token + 1);
     }
   }
   const revalidateActivity = useEffectEvent(() => {
@@ -2578,7 +2586,9 @@ export function PullRequestDetailPanel({
                     {...(attachTarget === null ? {} : { onAddToChat: addCommentToChat })}
                     onRefresh={refreshDetail}
                     refreshToken={refreshToken}
-                    backgroundRefreshToken={(turnRefresh ?? 0) + codeRevision}
+                    backgroundRefreshToken={turnRefresh ?? 0}
+                    pollToken={codeRevision}
+                    diffRevision={diffRevision}
                     revealRequest={codeRevealRequest}
                     revealUrl={tab === "code" ? revealUrl : undefined}
                     onRevealSettled={settleReveal}

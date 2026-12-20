@@ -49,6 +49,10 @@ import { StandalonePage, StandalonePageHeader } from "../components/ui/standalon
 import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
 import { isElectron } from "../env";
+import { isLoopbackHostname } from "../environments/primary/target";
+import { setDiffMemoryPressure } from "../lib/diffMemory";
+import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { environmentHostPressureAtom } from "../state/presentation";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -171,6 +175,20 @@ function RootRouteView() {
   );
 }
 
+function LocalDiffMemoryMonitor() {
+  const local = useAtomValue(localEnvironmentIdAtom);
+  const pressured = useAtomValue(environmentHostPressureAtom, (pressures) => {
+    const level = local === null ? undefined : pressures.get(local)?.memory;
+    return level === "elevated" || level === "severe";
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forward local OS pressure to idle caches without loading the diff viewer
+  useEffect(() => {
+    setDiffMemoryPressure(pressured);
+    return () => setDiffMemoryPressure(false);
+  }, [pressured]);
+  return null;
+}
+
 function RootRouteBranch() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
@@ -203,6 +221,9 @@ function RootRouteBranch() {
       {/* Pairing links confirm through ConfirmDialogHost, so this mounts alongside it. */}
       {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
         <DesktopWebLinkCoordinator />
+      ) : null}
+      {isElectron || isLoopbackHostname(window.location.hostname) ? (
+        <LocalDiffMemoryMonitor />
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
       <RelayClientInstallDialog />

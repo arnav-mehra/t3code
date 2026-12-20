@@ -380,6 +380,7 @@ describe("pull request detail decoding", () => {
             headRefName: "feat/detail",
             baseRefName: "main",
             headRefOid: "abc123",
+            baseRefOid: "base123",
             isCrossRepository: false,
             maintainerCanModify: true,
             headRepositoryOwner: null,

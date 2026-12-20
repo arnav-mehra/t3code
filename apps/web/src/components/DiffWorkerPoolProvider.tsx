@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import { T } from "gt-react";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getRenderedAppearance, subscribeRenderedAppearance } from "../hooks/useTheme";
+import { hasDiffMemoryPressure, onDiffMemoryPressure } from "../lib/diffMemory";
 import { resolveDiffThemeName } from "../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
 import { subscribeToThemeSyntax } from "../themePalette";
@@ -30,7 +31,7 @@ let sharedWorkerPool:
       readonly pool: WorkerPoolManager;
       readonly unsubscribeTheme: () => void;
       consumers: number;
-      idleTimer: ReturnType<typeof setTimeout> | undefined;
+      cancelIdle: (() => void) | undefined;
     }
   | undefined;
 
@@ -81,14 +82,13 @@ function createDiffWorkerPool(poolSize: number) {
       unsubscribeSyntax();
     },
     consumers: 0,
-    idleTimer: undefined,
+    cancelIdle: undefined,
   };
 }
 
 function acquireDiffWorkerPool(poolSize: number) {
   const entry = (sharedWorkerPool ??= createDiffWorkerPool(poolSize));
-  clearTimeout(entry.idleTimer);
-  entry.idleTimer = undefined;
+  entry.cancelIdle?.();
   entry.consumers += 1;
   return entry;
 }
@@ -140,12 +140,21 @@ function subscribeSharedWorkerPool(onStoreChange: () => void) {
   return () => {
     entry.consumers -= 1;
     if (entry.consumers !== 0) return;
-    entry.idleTimer = setTimeout(() => {
-      entry.idleTimer = undefined;
+    const release = () => {
+      if (entry.consumers !== 0 || sharedWorkerPool !== entry) return;
+      entry.cancelIdle?.();
+      sharedWorkerPool = undefined;
       entry.unsubscribeTheme();
       entry.pool.terminate();
-      if (sharedWorkerPool === entry) sharedWorkerPool = undefined;
-    }, DIFF_WORKER_IDLE_TTL_MS);
+    };
+    // Allow a same-commit handoff to another diff even under pressure.
+    const timer = setTimeout(release, hasDiffMemoryPressure() ? 0 : DIFF_WORKER_IDLE_TTL_MS);
+    const unsubscribe = onDiffMemoryPressure(release);
+    entry.cancelIdle = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      entry.cancelIdle = undefined;
+    };
   };
 }
 

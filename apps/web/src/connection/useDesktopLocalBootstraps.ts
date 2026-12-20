@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { DesktopEnvironmentBootstrap } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
+import { whileDocumentVisible } from "../lib/documentActivity";
 import { readDesktopSecondaryBootstraps } from "./desktopLocal";
 
 const DESKTOP_LOCAL_BOOTSTRAP_POLL_MS = 2_000;
@@ -13,11 +14,14 @@ const DESKTOP_LOCAL_BOOTSTRAP_POLL_MS = 2_000;
  * nothing changed, so an unchanged poll notifies no one.
  */
 const desktopLocalBootstrapsAtom = Atom.make((get) => {
-  const interval = setInterval(
-    () => get.setSelf(readDesktopSecondaryBootstraps()),
-    DESKTOP_LOCAL_BOOTSTRAP_POLL_MS,
+  const refresh = () => get.setSelf(readDesktopSecondaryBootstraps());
+  get.addFinalizer(
+    whileDocumentVisible((resumed) => {
+      if (resumed) refresh();
+      const interval = setInterval(refresh, DESKTOP_LOCAL_BOOTSTRAP_POLL_MS);
+      return () => clearInterval(interval);
+    }),
   );
-  get.addFinalizer(() => clearInterval(interval));
   return readDesktopSecondaryBootstraps();
 }).pipe(Atom.withLabel("desktop-local-bootstraps"));
 

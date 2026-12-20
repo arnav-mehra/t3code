@@ -17,6 +17,7 @@ import {
   notifyThemeSyntaxListeners,
   subscribeToThemeSyntax,
 } from "../themePalette";
+import { hasDiffMemoryPressure, onDiffMemoryPressure } from "./diffMemory";
 import { READABLE_LIGHT_THEME_NAME } from "./readableSyntaxTheme";
 
 // Light mode uses a darker pierre-light so syntax stays readable on every code surface.
@@ -310,7 +311,13 @@ function lookupCachedRenderablePatch(
 }
 
 function storeCachedRenderablePatch(entry: CachedRenderablePatch): boolean {
-  if (entry.bytes > RENDERABLE_PATCH_CACHE_MAX_ENTRY_BYTES) return false;
+  if (hasDiffMemoryPressure() || entry.bytes > RENDERABLE_PATCH_CACHE_MAX_ENTRY_BYTES) return false;
+  if (renderablePatchCache.length === 0) {
+    onDiffMemoryPressure(() => {
+      renderablePatchCache.length = 0;
+      renderablePatchCacheBytes = 0;
+    });
+  }
   while (
     renderablePatchCache.length > 0 &&
     (renderablePatchCache.length >= RENDERABLE_PATCH_CACHE_MAX_ENTRIES ||

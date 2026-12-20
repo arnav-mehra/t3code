@@ -396,6 +396,7 @@ export interface GitHubPullRequestDetail extends GitHubPullRequestListItem {
   readonly headRepositoryOwner: string | null;
   readonly headRepositoryNameWithOwner?: string | null;
   readonly headSha?: string | null;
+  readonly baseSha?: string | null;
   readonly body: string;
   readonly changedFiles: number;
   readonly mergedAt: string | null;
@@ -1196,6 +1197,7 @@ export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullReq
     reviewRequestTeams: nodesOf(pr.reviewRequests).flatMap(
       ({ requestedReviewer }) => toRequestedTeam(requestedReviewer) ?? [],
     ),
+    baseSha: pr.baseRefOid,
     ...toDetail({
       ...pr,
       latestReviews: [],

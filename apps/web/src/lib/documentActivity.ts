@@ -87,3 +87,23 @@ export function subscribeDocumentReturn(listener: () => void): () => void {
     document.removeEventListener("visibilitychange", handleVisibilityChange);
   };
 }
+
+/** Pause display-only timers while hidden. Rebuild the snapshot immediately on return. */
+export function whileDocumentVisible(
+  start: (resumed: boolean) => () => void,
+  view?: Window,
+): () => void {
+  let stop = getDocumentActivity(view).visible ? start(false) : undefined;
+  const unsubscribe = subscribeDocumentActivity(() => {
+    if (!getDocumentActivity(view).visible) {
+      stop?.();
+      stop = undefined;
+    } else if (!stop) {
+      stop = start(true);
+    }
+  }, view);
+  return () => {
+    unsubscribe();
+    stop?.();
+  };
+}

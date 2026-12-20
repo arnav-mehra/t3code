@@ -1,6 +1,7 @@
 import { hydratePartialDiff } from "@pierre/diffs";
 import { describe, expect, it } from "vite-plus/test";
 import type { MessageResolver } from "../i18n/messages";
+import { setDiffMemoryPressure } from "./diffMemory";
 import { resolveDiffReviewPosition } from "../reviewCommentContext";
 import {
   buildFileDiffContentVersion,
@@ -263,6 +264,22 @@ describe("getRenderablePatch", () => {
       expect(buildFileDiffContentVersion(first.files[0]!)).not.toBe(preHydrateVersion);
       expect(buildFileDiffContentVersion(second.files[0]!)).toBe(preHydrateVersion);
     }
+
+    const source = () => {
+      const parsed = getRenderablePatch(patch, "cache-scope");
+      if (parsed?.kind !== "files") throw new Error("Expected a parsed patch");
+      return parsed.sourceFiles;
+    };
+    const cached = source();
+    setDiffMemoryPressure(true);
+    try {
+      const underPressure = source();
+      expect(underPressure).not.toBe(cached);
+      expect(source()).not.toBe(underPressure);
+    } finally {
+      setDiffMemoryPressure(false);
+    }
+    expect(source()).toBe(source());
 
     const resolveA = (() => "reason-a") as MessageResolver;
     const resolveB = (() => "reason-b") as MessageResolver;

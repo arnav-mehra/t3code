@@ -1,5 +1,7 @@
 import { useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
+import { useOwnerWindow } from "../lib/ownerWindow";
+import { whileDocumentVisible } from "../lib/documentActivity";
 
 import {
   formatRelativeElapsed,
@@ -10,6 +12,7 @@ import {
 
 export function useRelativeTimeState(isoDate: string | null): RelativeTimeState {
   const resolve = useMessages();
+  const view = useOwnerWindow();
   const subscribe = (onChange: () => void) => {
     if (isoDate === null) return () => {};
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -21,8 +24,11 @@ export function useRelativeTimeState(isoDate: string | null): RelativeTimeState 
         schedule();
       }, delayMs);
     };
-    schedule();
-    return () => clearTimeout(timer);
+    return whileDocumentVisible((resumed) => {
+      if (resumed) onChange();
+      schedule();
+      return () => clearTimeout(timer);
+    }, view);
   };
   const getSnapshot = () => (isoDate === null ? null : relativeTimeElapsedMs(isoDate));
   const elapsedMs = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
