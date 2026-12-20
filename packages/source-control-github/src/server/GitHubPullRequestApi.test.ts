@@ -103,6 +103,7 @@ const coreResponse = (pullRequest: Readonly<Record<string, unknown>> = {}) => ({
         headRefName: "feature",
         baseRefName: "main",
         headRefOid: "abc123",
+        baseRefOid: "base123",
         state: "OPEN",
         createdAt: "2026-07-01T00:00:00Z",
         updatedAt: "2026-07-02T00:00:00Z",
@@ -2833,6 +2834,48 @@ layer("GitHubPullRequestApi.layer", (it) => {
 
       assert.strictEqual(error._tag, "GitHubDiffCommitError");
       assert.strictEqual(mockedExecute.mock.calls.length, 0);
+    }),
+  );
+
+  it.effect("shares overlapping diff lookups within an account and releases them after use", () =>
+    Effect.gen(function* () {
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const lookups: string[] = [];
+      mockedExecute.mockImplementation((call) =>
+        Effect.gen(function* () {
+          if (call.kind !== "rest" || call.path.includes("/contents/")) return output("data");
+          const account = (yield* GitHubRequestPolicy.PinnedGitHubCredential)
+            ?.credentialFingerprint;
+          const lookup = call.path.includes("/compare/") ? "base" : "refs";
+          lookups.push(`${account}:${lookup}`);
+          yield* Effect.yieldNow;
+          return output(lookup === "refs" ? pullRequestRefs : pullRequestMergeBase);
+        }),
+      );
+      const expand = (file: string, account: string) =>
+        cli
+          .getPullRequestDiffFileContents({
+            cwd: "/w",
+            repository: "acme/web",
+            host: "github.com",
+            number: 7,
+            changeType: "change",
+            oldPath: file,
+            newPath: file,
+          })
+          .pipe(
+            Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
+              host: "github.com",
+              token: Redacted.make(account),
+              credentialFingerprint: account,
+            }),
+          );
+      yield* Effect.all([expand("a", "one"), expand("b", "one"), expand("c", "two")], {
+        concurrency: "unbounded",
+      });
+      expect(lookups.toSorted()).toEqual(["one:base", "one:refs", "two:base", "two:refs"]);
+      yield* expand("a", "one");
+      expect(lookups.slice(4)).toEqual(["one:refs", "one:base"]);
     }),
   );
 

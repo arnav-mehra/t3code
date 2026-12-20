@@ -9125,14 +9125,20 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     return canonicalHash === collapsedHash ? collapsed : contents;
   });
 
+  // Expanding several files together needs just one rev-parse per working directory.
+  const reviewRoots = yield* Cache.makeWith(
+    (cwd: string) =>
+      runGitStdout("GitVcsDriver.getReviewDiffFileContents.repositoryRoot", cwd, [
+        "rev-parse",
+        "--show-toplevel",
+      ]).pipe(Effect.map((value) => value.replace(/\n$/, ""))),
+    { capacity: REPOSITORY_PATHS_CACHE_CAPACITY, timeToLive: () => Duration.zero },
+  );
+
   const getReviewDiffFileContents = Effect.fn("getReviewDiffFileContents")(function* (
     input: ReviewDiffFileContentsInput,
   ) {
-    const repositoryRoot = yield* runGitStdout(
-      "GitVcsDriver.getReviewDiffFileContents.repositoryRoot",
-      input.cwd,
-      ["rev-parse", "--show-toplevel"],
-    ).pipe(Effect.map((value) => value.replace(/\n$/, "")));
+    const repositoryRoot = yield* Cache.get(reviewRoots, input.cwd);
     if (repositoryRoot.length === 0) {
       return yield* reviewDiffFileError(input, "Could not resolve the Git repository root.");
     }

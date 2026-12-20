@@ -1647,21 +1647,43 @@ export const make = Effect.gen(function* () {
       );
   };
 
+  // Simultaneous file expansions share the PR refs and merge-base reads. Only share
+  // when the request is already bound to a known account, never across credentials.
+  const readRevision = ({ host, path }: { host: string; path: string }) =>
+    api.rest({ host, path, operation: "getPullRequestDiffFileContents", timeout: DIFF_TIMEOUT });
+  const revisionReads = yield* Cache.makeWith(
+    (key: { host: string; path: string; fingerprint: string; interactive: boolean }) =>
+      readRevision(key),
+    { capacity: 128, timeToLive: () => Duration.zero },
+  );
+
   const getPullRequestDiffFileContents: GitHubPullRequestApi["Service"]["getPullRequestDiffFileContents"] =
     Effect.fn("GitHubPullRequestApi.getPullRequestDiffFileContents")(function* (input) {
       if (input.commit !== undefined && !isCommitSha(input.commit)) {
         return yield* new GitHubDiffCommitError({ cwd: input.cwd });
       }
       const { owner, name } = parseRepositorySelector(input.repository);
-      const refsResponse = yield* api.rest({
-        host: input.host,
-        operation: "getPullRequestDiffFileContents",
-        path:
-          input.commit === undefined
-            ? `repos/${owner}/${name}/pulls/${input.number}`
-            : `repos/${owner}/${name}/commits/${input.commit}`,
-        timeout: DIFF_TIMEOUT,
-      });
+      const host = normalizeHost(input.host);
+      const pin = yield* GitHubRequestPolicy.PinnedGitHubCredential;
+      const scoped = yield* GitHubRequestPolicy.GitHubCredentialRepository;
+      const fingerprint =
+        pin !== null
+          ? pin.host === host
+            ? pin.credentialFingerprint
+            : undefined
+          : scoped?.host === host
+            ? scoped.held?.fingerprint
+            : undefined;
+      const interactive = yield* SourceControlRateLimit.Interactive;
+      const revision = (path: string) =>
+        fingerprint
+          ? Cache.get(revisionReads, { host, path, fingerprint, interactive })
+          : readRevision({ host, path });
+      const refsResponse = yield* revision(
+        input.commit === undefined
+          ? `repos/${owner}/${name}/pulls/${input.number}`
+          : `repos/${owner}/${name}/commits/${input.commit}`,
+      );
       const refs = decodeRevisionRefs(refsResponse.body);
       const baseRef = Option.isSome(refs)
         ? input.commit === undefined
@@ -1691,23 +1713,18 @@ export const make = Effect.gen(function* () {
       // failed read falls back to the base branch tip.
       const oldRef =
         input.commit === undefined && input.changeType !== "new"
-          ? yield* api
-              .rest({
-                host: input.host,
-                operation: "getPullRequestDiffFileContents",
-                path: `repos/${owner}/${name}/compare/${baseRef}...${headRef}?per_page=1&page=2`,
-                timeout: DIFF_TIMEOUT,
-              })
-              .pipe(
-                Effect.map((response) =>
-                  decodeMergeBase(response.body).pipe(
-                    Option.map((compare) => compare.merge_base_commit.sha),
-                    Option.filter(isCommitSha),
-                    Option.getOrElse(() => baseRef ?? ""),
-                  ),
+          ? yield* revision(
+              `repos/${owner}/${name}/compare/${baseRef}...${headRef}?per_page=1&page=2`,
+            ).pipe(
+              Effect.map((response) =>
+                decodeMergeBase(response.body).pipe(
+                  Option.map((compare) => compare.merge_base_commit.sha),
+                  Option.filter(isCommitSha),
+                  Option.getOrElse(() => baseRef ?? ""),
                 ),
-                Effect.orElseSucceed(() => baseRef ?? ""),
-              )
+              ),
+              Effect.orElseSucceed(() => baseRef ?? ""),
+            )
           : (baseRef ?? "");
 
       const readFile = (revision: string, filePath: string) =>
