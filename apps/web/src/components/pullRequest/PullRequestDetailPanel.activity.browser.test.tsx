@@ -277,6 +277,9 @@ it("keeps an open comment editor mounted with its unsaved draft when backgroundi
   await expect.element(editor).toBeVisible();
   const editorElement = editor.element();
   await userEvent.fill(editor, "Original comment body + unsaved draft");
+  expect(screen.container.querySelector("[data-pull-request-checks-scroll]")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Checks", exact: true }));
+  await expect.element(screen.getByRole("region", { name: "Checks", exact: true })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Summary", exact: true }));
   await userEvent.click(commentsTab);
   await expect.element(editor).toHaveValue("Original comment body + unsaved draft");

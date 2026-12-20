@@ -550,7 +550,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   /** A clicked link to scroll to, until onRevealSettled reports it shown. */
   revealUrl?: string | undefined;
   onRevealSettled?: ((revealUrl: string) => void) | undefined;
-  view: "summary" | "comments";
+  view: "summary" | "comments" | "checks";
   scrollerRef: (node: HTMLDivElement | null) => void;
   environmentId: EnvironmentId;
   threadRef: ScopedThreadRef | null;
@@ -601,7 +601,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
     CommentFilterSchema,
   );
   const items =
-    view === "summary"
+    view !== "comments"
       ? []
       : pullRequestConversationItems(detail.comments, pullRequestConversationThreads(detail));
   const filteredItems = filterPullRequestConversationItems(items, commentFilter);
@@ -995,6 +995,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
       data-workspace-focus-default
       className="h-full overflow-y-auto outline-none"
       data-pull-request-summary-scroll={view === "summary" || undefined}
+      data-pull-request-checks-scroll={view === "checks" || undefined}
       data-pull-request-comments-scroll={view === "comments" || undefined}
     >
       {view === "summary" ? (
@@ -1170,74 +1171,74 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
               )}
             </div>
           </PullRequestSection>
-
-          <PullRequestSection
-            key={`checks:${detail.url}`}
-            defaultOpen={expanded.checks}
-            title={gt({ context: "CI checks section" })`Checks`}
-            name="checks"
-            revealCount={checksReveals}
-          >
-            {checksStale ? (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span>
-                  <T>Check details are out of date.</T>
-                </span>
-                <Button size="xs" variant="ghost" onClick={onRefreshChecks}>
-                  <T context="verb, button">Refresh</T>
-                </Button>
-              </div>
-            ) : detail.checks.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                <T>No checks reported.</T>
-              </p>
-            ) : (
-              <PullRequestCheckGroups checks={detail.checks}>
-                {(check) => {
-                  const finding = { kind: "check", check } as const;
-                  const failing = check.status === "failure" || check.status === "cancelled";
-                  return (
-                    <div className="group flex items-center gap-2 rounded-md pr-1 hover:bg-accent/60">
-                      <button
-                        type="button"
-                        disabled={!check.url}
-                        onClick={() => check.url && openCheck(check.url)}
-                        className={cn(
-                          "flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 [&>svg]:mt-0.5",
-                          check.url ? "cursor-pointer" : "cursor-default",
-                        )}
-                      >
-                        <PullRequestCheckStatusIcon
-                          status={
-                            check.queued && check.status === "pending" ? "queued" : check.status
-                          }
-                        />
-                        <span className="min-w-0 flex-1 wrap-anywhere">{check.name}</span>
-                        <span className="shrink-0 text-muted-foreground">
-                          {pullRequestCheckStatusLabel(check, resolve)}
-                        </span>
-                      </button>
-                      {onFixFinding && failing ? (
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          className="shrink-0"
-                          disabled={pendingFinding !== null && pendingFinding !== undefined}
-                          onClick={() => onFixFinding(finding)}
-                        >
-                          <HammerIcon className="size-3" />
-                          {pendingFinding === pullRequestFindingKey(finding)
-                            ? gt`Preparing...`
-                            : fixCheckLabel}
-                        </Button>
-                      ) : null}
-                    </div>
-                  );
-                }}
-              </PullRequestCheckGroups>
-            )}
-          </PullRequestSection>
         </>
+      ) : view === "checks" ? (
+        <PullRequestSection
+          key={`checks:${detail.url}`}
+          defaultOpen={expanded.checks}
+          title={gt({ context: "CI checks section" })`Checks`}
+          name="checks"
+          revealCount={checksReveals}
+        >
+          {checksStale ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                <T>Check details are out of date.</T>
+              </span>
+              <Button size="xs" variant="ghost" onClick={onRefreshChecks}>
+                <T context="verb, button">Refresh</T>
+              </Button>
+            </div>
+          ) : detail.checks.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              <T>No checks reported.</T>
+            </p>
+          ) : (
+            <PullRequestCheckGroups checks={detail.checks}>
+              {(check) => {
+                const finding = { kind: "check", check } as const;
+                const failing = check.status === "failure" || check.status === "cancelled";
+                return (
+                  <div className="group flex items-center gap-2 rounded-md pr-1 hover:bg-accent/60">
+                    <button
+                      type="button"
+                      disabled={!check.url}
+                      onClick={() => check.url && openCheck(check.url)}
+                      className={cn(
+                        "flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 [&>svg]:mt-0.5",
+                        check.url ? "cursor-pointer" : "cursor-default",
+                      )}
+                    >
+                      <PullRequestCheckStatusIcon
+                        status={
+                          check.queued && check.status === "pending" ? "queued" : check.status
+                        }
+                      />
+                      <span className="min-w-0 flex-1 wrap-anywhere">{check.name}</span>
+                      <span className="shrink-0 text-muted-foreground">
+                        {pullRequestCheckStatusLabel(check, resolve)}
+                      </span>
+                    </button>
+                    {onFixFinding && failing ? (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        className="shrink-0"
+                        disabled={pendingFinding !== null && pendingFinding !== undefined}
+                        onClick={() => onFixFinding(finding)}
+                      >
+                        <HammerIcon className="size-3" />
+                        {pendingFinding === pullRequestFindingKey(finding)
+                          ? gt`Preparing...`
+                          : fixCheckLabel}
+                      </Button>
+                    ) : null}
+                  </div>
+                );
+              }}
+            </PullRequestCheckGroups>
+          )}
+        </PullRequestSection>
       ) : (
         <PullRequestSection
           key={`comments:${detail.url}`}

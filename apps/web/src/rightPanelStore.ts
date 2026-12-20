@@ -39,6 +39,7 @@ export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 export type PullRequestDetailTab =
   | "summary"
   | "comments"
+  | "checks"
   | "guide"
   | "timeline"
   | "code"

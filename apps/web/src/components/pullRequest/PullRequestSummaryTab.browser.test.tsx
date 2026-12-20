@@ -126,7 +126,7 @@ const tab = (
   value = detail,
   revealUrl?: string,
   activityPending = false,
-  view: "summary" | "comments" = "summary",
+  view: "summary" | "comments" | "checks" = "summary",
 ) => (
   <PullRequestSummaryTab
     view={view}
@@ -143,7 +143,7 @@ const tab = (
   />
 );
 
-async function render(value = detail, view: "summary" | "comments" = "summary") {
+async function render(value = detail, view: "summary" | "comments" | "checks" = "summary") {
   const screen = await renderUi(tab(value, undefined, false, view));
   const { container } = screen;
   const heading = (title: string) => {
@@ -209,16 +209,20 @@ it("ticks a description checkbox placed after an attachment and edits from the t
 it("keeps failures visible and expands queued and running checks independently", async () => {
   setup();
   const base = { description: null, url: null };
-  await using screen = await render({
-    ...detail,
-    checks: [
-      { ...base, name: "Lint", status: "success" },
-      { ...base, name: "Build", status: "pending", queued: true },
-      { ...base, name: "Deploy", status: "skipped" },
-      { ...base, name: "Unit", status: "failure" },
-      { ...base, name: "Browser", status: "pending" },
-    ],
-  });
+  await using screen = await render(
+    {
+      ...detail,
+      checks: [
+        { ...base, name: "Lint", status: "success" },
+        { ...base, name: "Build", status: "pending", queued: true },
+        { ...base, name: "Deploy", status: "skipped" },
+        { ...base, name: "Unit", status: "failure" },
+        { ...base, name: "Browser", status: "pending" },
+      ],
+    },
+    "checks",
+  );
+  expect(screen.container.querySelector('section[aria-label="Description"]')).toBeNull();
   if (screen.expanded("Checks") !== "true") await screen.click("Checks");
   const section = screen.container.querySelector('section[aria-label="Checks"]')!;
   const summaries = [...section.querySelectorAll("summary")];
@@ -243,7 +247,9 @@ it("applies section defaults each time the same pull request opens", async () =>
   {
     await using screen = await render();
     expect(screen.expanded("Description")).toBe("true");
-    expect(screen.expanded("Checks")).toBe("false");
+    expect(screen.container.querySelector('section[aria-label="Checks"]')).toBeNull();
+    await using checks = await render(detail, "checks");
+    expect(checks.expanded("Checks")).toBe("false");
     await using comments = await render(detail, "comments");
     expect(comments.expanded("Comments (0)")).toBe("true");
   }
@@ -251,13 +257,14 @@ it("applies section defaults each time the same pull request opens", async () =>
   {
     await using screen = await render();
     expect(screen.expanded("Description")).toBe("false");
-    expect(screen.expanded("Checks")).toBe("true");
+    await using checks = await render(detail, "checks");
+    expect(checks.expanded("Checks")).toBe("true");
     await using comments = await render(detail, "comments");
     expect(comments.expanded("Comments (0)")).toBe("false");
-    await screen.click("Checks");
-    expect(screen.expanded("Checks")).toBe("false");
+    await checks.click("Checks");
+    expect(checks.expanded("Checks")).toBe("false");
   }
-  await using reopened = await render();
+  await using reopened = await render(detail, "checks");
   expect(reopened.expanded("Checks")).toBe("true");
 });
 

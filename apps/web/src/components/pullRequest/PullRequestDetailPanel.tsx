@@ -317,6 +317,7 @@ const UPDATE_BRANCH_REBASE_FAILURE_HINT = msg(
 const TABS: ReadonlyArray<{ value: PullRequestDetailTab; label: string | Msg }> = [
   { value: "summary", label: msg({ context: "pull request tab" })`Summary` },
   { value: "comments", label: msg("Comments") },
+  { value: "checks", label: msg({ context: "CI checks section" })`Checks` },
   { value: "guide", label: msg({ context: "pull request tab" })`Guide` },
   { value: "timeline", label: msg({ context: "pull request tab" })`Timeline` },
   { value: "code", label: msg({ context: "pull request tab" })`Code` },
@@ -390,6 +391,7 @@ function linkedTab(anchor: PullRequestAnchor | null): PullRequestDetailTab | nul
     case "timeline":
       return "timeline";
     case "checks":
+      return "checks";
     case "summary":
       return "summary";
     default:
@@ -652,6 +654,9 @@ export function PullRequestDetailPanel({
   const [scrollerRefs] = useState(() => ({
     summary: (node: HTMLElement | null) => {
       scrollerByTab.current.summary = node;
+    },
+    checks: (node: HTMLElement | null) => {
+      scrollerByTab.current.checks = node;
     },
     comments: (node: HTMLElement | null) => {
       scrollerByTab.current.comments = node;
@@ -1788,7 +1793,7 @@ export function PullRequestDetailPanel({
     />
   );
 
-  // The summary renders every comment; these change with every query state, and a new handler
+  // The Comments tab renders every comment; these change with every query state, and a new handler
   // would re-render that whole tree. They are only called from events.
   const settleRevealStable = useStableCallback(settleReveal);
   const startFixFindingStable = useStableCallback(startFixFinding);
@@ -2265,7 +2270,7 @@ export function PullRequestDetailPanel({
             onValueChange={selectTab}
             onTabIntent={handleTabIntent}
           >
-            {tab === "summary" ? (
+            {tab === "summary" || tab === "checks" ? (
               showsApproveWorkflows ? (
                 <PullRequestApproveWorkflowsButton
                   pullRequestKey={pullRequestKey}
@@ -2470,13 +2475,13 @@ export function PullRequestDetailPanel({
                 />
               </Suspense>
             ) : null}
-            {(["summary", "comments"] as const).map((view) =>
+            {(["summary", "comments", "checks"] as const).map((view) =>
               mountedTabs.has(view) ? (
                 <div key={view} className={cn("absolute inset-0", tab !== view && "invisible")}>
                   <PullRequestSummaryTab
                     view={view}
                     scrollerRef={scrollerRefs[view]}
-                    revealUrl={view === "summary" && tab === view ? revealUrl : undefined}
+                    revealUrl={view !== "comments" && tab === view ? revealUrl : undefined}
                     onRevealSettled={settleRevealStable}
                     environmentId={environmentId}
                     threadRef={threadRef}
