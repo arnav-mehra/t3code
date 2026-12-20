@@ -577,6 +577,7 @@ export const DesktopTelemetryControlMessage = Schema.Union([
 export type DesktopTelemetryControlMessage = typeof DesktopTelemetryControlMessage.Type;
 
 export const ResourceTelemetryProcess = Schema.Struct({
+  cleanupCandidate: Schema.optionalKey(Schema.Boolean),
   identity: ResourceTelemetryProcessIdentity,
   ppid: NonNegativeInt,
   childPids: Schema.Array(PositiveInt),

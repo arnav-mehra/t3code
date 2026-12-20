@@ -1,3 +1,5 @@
+import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentActivity, LeftoverTracker } from "./AgentResources.ts";
 import type {
   DesktopHostTelemetrySnapshot,
   HostPowerSnapshot,
@@ -140,6 +142,9 @@ function buildHealth(input: {
 
 /** @public */
 export const make = Effect.fn("resourceTelemetry.resourceTelemetry.make")(function* () {
+  const activity = yield* Effect.serviceOption(AgentActivity);
+  const { processes } = yield* AgentScope;
+  const tracker = new LeftoverTracker();
   const nativeClient = yield* NativeTelemetryClient.NativeTelemetryClient;
   const desktopReceiver = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
   const attribution = yield* ResourceAttribution.ResourceAttribution;
@@ -290,10 +295,21 @@ export const make = Effect.fn("resourceTelemetry.resourceTelemetry.make")(functi
           updatePrevious: input.updatePrevious,
         });
         const readAt = DateTime.makeUnsafe(merged.sampledAtMs);
+        const read = Option.getOrUndefined(activity)?.read;
+        const leftovers =
+          read && processes && Option.isSome(nativeSnapshot)
+            ? tracker.update(nativeSnapshot.value, processes.roots, yield* read)
+            : undefined;
         const snapshot: ResourceTelemetrySnapshot = {
           readAt,
           sampleIntervalMs: nativeHealth.sampleIntervalMs,
-          processes: merged.processes,
+          processes: leftovers?.size
+            ? merged.processes.map((p) =>
+                p.category === "server-child" && leftovers.has(p.identity.pid)
+                  ? { ...p, cleanupCandidate: true }
+                  : p,
+              )
+            : merged.processes,
           groups: merged.groups,
           power: Option.match(desktopSnapshot, {
             onNone: () => unknownPower(readAt),
@@ -376,6 +392,17 @@ export const make = Effect.fn("resourceTelemetry.resourceTelemetry.make")(functi
           ),
           Effect.forkIn(scope),
         );
+        // Only a live Diagnostics view needs refreshed ownership for shared agent servers.
+        if (processes && Option.isSome(activity))
+          yield* Effect.sleep("5 seconds").pipe(
+            Effect.andThen(
+              Effect.suspend(() =>
+                processes.roots.size ? nativeClient.sampleNow.pipe(Effect.ignore) : Effect.void,
+              ),
+            ),
+            Effect.forever,
+            Effect.forkIn(scope),
+          );
         yield* nativeClient.sampleNow.pipe(
           Effect.flatMap(ingestNative),
           Effect.ignore,

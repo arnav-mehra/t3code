@@ -562,7 +562,9 @@ function ProcessTable({
 }) {
   const messages = useMessages();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  const visible = visibleResourceTelemetryProcesses(processes, collapsed);
+  const [review, setReview] = useState(false);
+  const leftovers = processes.filter((p) => p.cleanupCandidate);
+  const visible = review ? leftovers : visibleResourceTelemetryProcesses(processes, collapsed);
   const toggle = (process: ResourceTelemetryProcess) => {
     const identityKey = processIdentityKey(process);
     setCollapsed((current) => {
@@ -578,6 +580,19 @@ function ProcessTable({
 
   return (
     <div className="border-t border-border/60">
+      {(review || leftovers.length > 0) && (
+        <div className="flex items-center gap-3 p-3 text-xs">
+          <Button variant="outline" size="xs" onClick={() => setReview(!review)}>
+            {review ? <T>Show all processes</T> : <T>Review leftovers</T>}
+          </Button>
+          <span>
+            <T>
+              These processes belong to threads idle for at least 30 seconds. Check for intentional
+              background tasks before stopping them.
+            </T>
+          </span>
+        </div>
+      )}
       <ScrollArea
         chainVerticalScroll
         scrollFade
@@ -940,11 +955,13 @@ function ResourceTelemetryDiagnosticsBody({
       setSignalingKeys(next);
     };
 
-    if (signal === "SIGKILL") {
+    if (signal === "SIGKILL" || process.cleanupCandidate) {
       let confirmed = false;
       try {
         confirmed = await ensureLocalApi().dialogs.confirm(
-          gt`Send SIGKILL to process ${{ pid: process.identity.pid }}? This cannot be handled by the process.`,
+          signal !== "SIGKILL"
+            ? gt`Stop this leftover process? This may interrupt a background task.`
+            : gt`Send SIGKILL to process ${{ pid: process.identity.pid }}? This cannot be handled by the process.`,
           { variant: "destructive" },
         );
       } catch (error) {
@@ -973,6 +990,7 @@ function ResourceTelemetryDiagnosticsBody({
       input: {
         pid: process.identity.pid,
         startTimeMs: process.identity.startTimeMs,
+        ...(process.cleanupCandidate ? { requireIdle: true } : {}),
         signal,
       },
     })

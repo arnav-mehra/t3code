@@ -1013,6 +1013,30 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("caffeinate sleep prevent stay awake power laptop lid inhibit")],
   },
   {
+    id: "agent-budgets",
+    title: msg("Agent resource budgets"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+  },
+  {
+    id: "agent-max-turns",
+    title: msg("Concurrent agent turns"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+  },
+  {
+    id: "agent-cpu-budget",
+    title: msg("Total agent CPU (%)"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+  },
+  {
+    id: "agent-memory-budget",
+    title: msg("Total agent memory (MiB)"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+  },
+  {
     id: "process-warnings-enabled",
     title: msg("Warn agents about high resource usage"),
     to: "/settings/maintenance",

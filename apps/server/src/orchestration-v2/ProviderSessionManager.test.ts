@@ -1621,13 +1621,7 @@ it.effect(
             reason: "manual_shutdown",
           });
 
-        assert.isFalse(yield* release(stopping));
-        assert.isTrue(yield* manager.isLive(providerSessionId));
-        assert.isTrue(yield* release(sibling));
-        assert.isFalse(yield* manager.isLive(providerSessionId));
-
-        // A turn that starts on a runtime released meanwhile fails instead of running on it.
-        const startOnReleasedRuntime = Effect.gen(function* () {
+        const refusedStart = Effect.gen(function* () {
           const lateRunId = idAllocator.derive.run({ threadId: stopping, ordinal: 1 });
           return yield* Effect.flip(
             runtime.startTurn({
@@ -1651,7 +1645,17 @@ it.effect(
             }),
           );
         });
-        assert.equal((yield* startOnReleasedRuntime)._tag, "ProviderAdapterTurnStartError");
+        const blocked = yield* refusedStart;
+        assert.equal(blocked._tag, "ProviderAdapterTurnStartError");
+        assert.include(String(blocked.cause), "Agent concurrency limit reached");
+
+        assert.isFalse(yield* release(stopping));
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        assert.isTrue(yield* release(sibling));
+        assert.isFalse(yield* manager.isLive(providerSessionId));
+
+        // A turn that starts on a runtime released meanwhile fails instead of running on it.
+        assert.equal((yield* refusedStart)._tag, "ProviderAdapterTurnStartError");
 
         // Nor may it leave its turn busy on a replacement opened under the same id.
         yield* manager.open({
@@ -1660,9 +1664,20 @@ it.effect(
           modelSelection,
           runtimePolicy,
         });
-        assert.equal((yield* startOnReleasedRuntime)._tag, "ProviderAdapterTurnStartError");
+        assert.equal((yield* refusedStart)._tag, "ProviderAdapterTurnStartError");
         assert.isTrue(yield* release(sibling));
-      }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60 * 60_000 })));
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            serverSettingsLayer: ServerSettings.layerTest({
+              agentBudgetsEnabled: true,
+              agentMaxTurns: 1,
+            }),
+            idleTimeoutMs: 60 * 60_000,
+          }),
+        ),
+      );
     }),
 );
 

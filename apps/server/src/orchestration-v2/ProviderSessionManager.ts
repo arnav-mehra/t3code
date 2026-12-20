@@ -1,3 +1,5 @@
+import { AgentActivity, checkBudget } from "../resourceTelemetry/AgentResources.ts";
+import { NativeTelemetryClient } from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -382,7 +384,7 @@ interface LiveSessionEntry {
   readonly openGeneration: number;
   readonly requestIdleRelease: Deferred.Deferred<void> | undefined;
   readonly superseded: Deferred.Deferred<void> | undefined;
-  readonly busyTurns: ReadonlySet<string>;
+  readonly busyTurns: ReadonlyMap<string, ThreadId | undefined>;
   readonly idleFiber: Fiber.Fiber<unknown, unknown> | null;
   readonly pinnedSinceMs: number | null;
   /** Keyed by native thread: a fresh session leaves the replaced one to unload on its own timer. */
@@ -1805,7 +1807,7 @@ export const layerWithOptions = (
                 if (
                   keepRequested ||
                   (own !== undefined &&
-                    [...existing.busyTurns].some((turnKey) => !isOwnBusyTurn(turnKey, own)))
+                    [...existing.busyTurns.keys()].some((turnKey) => !isOwnBusyTurn(turnKey, own)))
                 ) {
                   if (own === undefined) return ["kept", current] as const;
                   // The caller settled its own turns; one whose end never arrives must not keep
@@ -1813,8 +1815,8 @@ export const layerWithOptions = (
                   const kept = new Map(current);
                   kept.set(key, {
                     ...existing,
-                    busyTurns: new Set(
-                      [...existing.busyTurns].filter((turnKey) => !isOwnBusyTurn(turnKey, own)),
+                    busyTurns: new Map(
+                      [...existing.busyTurns].filter(([turnKey]) => !isOwnBusyTurn(turnKey, own)),
                     ),
                   });
                   return ["kept", kept] as const;
@@ -2380,6 +2382,7 @@ export const layerWithOptions = (
         providerSessionId: ProviderSessionId,
         turnKey: string,
         runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        threadId?: ThreadId,
       ) =>
         withActivityError(
           providerSessionId,
@@ -2393,7 +2396,10 @@ export const layerWithOptions = (
               const updated = new Map(current);
               updated.set(key, {
                 ...entry,
-                busyTurns: new Set(entry.busyTurns).add(turnKey),
+                busyTurns: new Map(entry.busyTurns).set(
+                  turnKey,
+                  threadId ?? entry.busyTurns.get(turnKey),
+                ),
                 idleFiber: null,
                 pinnedSinceMs: null,
               });
@@ -2420,7 +2426,7 @@ export const layerWithOptions = (
               if (entry === undefined || entry.runtime !== runtime) {
                 return [false, current] as const;
               }
-              const busyTurns = new Set(entry.busyTurns);
+              const busyTurns = new Map(entry.busyTurns);
               busyTurns.delete(busyTurnKey(providerThreadId, runOrdinal));
               const updated = new Map(current);
               updated.set(key, {
@@ -2437,64 +2443,73 @@ export const layerWithOptions = (
 
       const hasBusyTurn = (entry: LiveSessionEntry, providerThreadId: ProviderThreadId) => {
         const prefix = busyTurnPrefix(providerThreadId);
-        for (const turnKey of entry.busyTurns) {
+        for (const turnKey of entry.busyTurns.keys()) {
           if (turnKey.startsWith(prefix)) return true;
         }
         return false;
       };
 
-      yield* startProcessWarnings(
-        Ref.get(sessions).pipe(
-          Effect.map((entries) => {
-            const ids = new Set<ThreadId>();
-            for (const entry of entries.values())
-              if (entry.busyTurns.size) for (const id of entry.attachedThreadIds) ids.add(id);
-            return ids;
+      const activity = yield* Effect.serviceOption(AgentActivity);
+      const native = Option.getOrUndefined(yield* Effect.serviceOption(NativeTelemetryClient));
+      const admission = yield* Semaphore.make(1);
+      const activeThreads = Ref.get(sessions).pipe(
+        Effect.map((entries) => {
+          const ids = new Set<ThreadId>();
+          for (const entry of entries.values())
+            for (const id of entry.busyTurns.values()) if (id) ids.add(id);
+          return ids;
+        }),
+      );
+      if (Option.isSome(activity)) {
+        const source = activity.value;
+        source.read = activeThreads;
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            if (source.read === activeThreads) delete source.read;
           }),
-        ),
-        (threadId, text) =>
-          Effect.gen(function* () {
-            const { runs, providerThreads, providerTurns } =
-              yield* projectionStore.getThreadRecords(threadId, [
-                "runs",
-                "providerThreads",
-                "providerTurns",
-              ]);
-            const run = runs.findLast((r) => r.status === "running" && r.activeAttemptId !== null);
-            if (!run) return;
-            const providerThread = providerThreads.find((t) => t.id === run.providerThreadId);
-            const turn = providerTurns.findLast(
-              (t) =>
-                t.status === "running" &&
-                t.runAttemptId === run.activeAttemptId &&
-                t.providerThreadId === run.providerThreadId,
-            );
-            if (!providerThread?.providerSessionId || !turn) return;
-            const entry = (yield* Ref.get(sessions)).get(
-              sessionKey(providerThread.providerSessionId),
-            );
-            if (
-              !entry?.attachedThreadIds.has(threadId) ||
-              !entry.busyTurns.has(busyTurnKey(providerThread.id, run.ordinal))
-            )
-              return;
-            // Ephemeral steering only. Never enqueue a follow-up if the turn ends or declines steering.
-            yield* entry.exposedRuntime.steerTurn({
-              threadId,
-              runId: run.id,
-              providerThread,
-              providerTurnId: turn.id,
-              message: {
-                messageId: MessageId.make(
-                  `resource-warning:${turn.id}:${yield* Clock.currentTimeMillis}`,
-                ),
-                text,
-                attachments: [],
-                createdBy: "system",
-                creationSource: "server",
-              },
-            });
-          }).pipe(Effect.timeoutOption("5 seconds"), Effect.ignore),
+        );
+      }
+      yield* startProcessWarnings(activeThreads, (threadId, text) =>
+        Effect.gen(function* () {
+          const { runs, providerThreads, providerTurns } = yield* projectionStore.getThreadRecords(
+            threadId,
+            ["runs", "providerThreads", "providerTurns"],
+          );
+          const run = runs.findLast((r) => r.status === "running" && r.activeAttemptId !== null);
+          if (!run) return;
+          const providerThread = providerThreads.find((t) => t.id === run.providerThreadId);
+          const turn = providerTurns.findLast(
+            (t) =>
+              t.status === "running" &&
+              t.runAttemptId === run.activeAttemptId &&
+              t.providerThreadId === run.providerThreadId,
+          );
+          if (!providerThread?.providerSessionId || !turn) return;
+          const entry = (yield* Ref.get(sessions)).get(
+            sessionKey(providerThread.providerSessionId),
+          );
+          if (
+            !entry?.attachedThreadIds.has(threadId) ||
+            !entry.busyTurns.has(busyTurnKey(providerThread.id, run.ordinal))
+          )
+            return;
+          // Ephemeral steering only. Never enqueue a follow-up if the turn ends or declines steering.
+          yield* entry.exposedRuntime.steerTurn({
+            threadId,
+            runId: run.id,
+            providerThread,
+            providerTurnId: turn.id,
+            message: {
+              messageId: MessageId.make(
+                `resource-warning:${turn.id}:${yield* Clock.currentTimeMillis}`,
+              ),
+              text,
+              attachments: [],
+              createdBy: "system",
+              creationSource: "server",
+            },
+          });
+        }).pipe(Effect.timeoutOption("5 seconds"), Effect.ignore),
       );
 
       const updateIdleThreadUnload = (
@@ -2968,32 +2983,68 @@ export const layerWithOptions = (
             ),
             Effect.andThen(
               Effect.acquireUseRelease(
-                markBusy(
-                  providerSessionId,
-                  busyTurnKey(input.providerThread.id, input.runOrdinal),
-                  runtime,
-                ).pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.logWarning("orchestration-v2.driver-session.activity-failed", {
-                      providerSessionId,
-                      cause,
-                    }).pipe(Effect.as(true)),
-                  ),
-                  // A release between attach and markBusy leaves nothing to mark: fail the
-                  // start instead of running it on a runtime being torn down.
-                  Effect.flatMap((marked) =>
-                    marked
-                      ? Effect.void
-                      : Effect.fail(
-                          new ProviderAdapter.ProviderAdapterTurnStartError({
+                admission.withPermits(1)(
+                  Effect.gen(function* () {
+                    if (Option.isSome(serverSettings)) {
+                      const settings = yield* serverSettings.value.getSettings.pipe(
+                        Effect.orElseSucceed(() => undefined),
+                      );
+                      if (settings?.agentBudgetsEnabled) {
+                        let count = 0;
+                        for (const entry of (yield* Ref.get(sessions)).values())
+                          for (const id of entry.busyTurns.values()) if (id) count++;
+                        const reason = yield* checkBudget(
+                          settings,
+                          count,
+                          agentScope.processes?.roots,
+                          native,
+                        ).pipe(
+                          Effect.timeoutOption("3 seconds"),
+                          Effect.map(Option.getOrUndefined),
+                          Effect.orElseSucceed(() => undefined),
+                        );
+                        if (reason)
+                          return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
                             driver: runtime.driver,
                             threadId: input.threadId,
                             providerThreadId: input.providerThread.id,
                             runId: input.runId,
-                            cause: "The provider session was released while the turn started.",
-                          }),
-                        ),
-                  ),
+                            refusedBeforePrompt: true,
+                            cause:
+                              reason +
+                              " Retry when usage drops or change the budgets in Settings > Maintenance.",
+                          });
+                      }
+                    }
+                    return yield* markBusy(
+                      providerSessionId,
+                      busyTurnKey(input.providerThread.id, input.runOrdinal),
+                      runtime,
+                      input.threadId,
+                    ).pipe(
+                      Effect.catchCause((cause) =>
+                        Effect.logWarning("orchestration-v2.driver-session.activity-failed", {
+                          providerSessionId,
+                          cause,
+                        }).pipe(Effect.as(true)),
+                      ),
+                      // A release between attach and markBusy leaves nothing to mark: fail the
+                      // start instead of running it on a runtime being torn down.
+                      Effect.flatMap((marked) =>
+                        marked
+                          ? Effect.void
+                          : Effect.fail(
+                              new ProviderAdapter.ProviderAdapterTurnStartError({
+                                driver: runtime.driver,
+                                threadId: input.threadId,
+                                providerThreadId: input.providerThread.id,
+                                runId: input.runId,
+                                cause: "The provider session was released while the turn started.",
+                              }),
+                            ),
+                      ),
+                    );
+                  }),
                 ),
                 run,
                 (_, exit) =>
@@ -3944,7 +3995,7 @@ export const layerWithOptions = (
                 openGeneration: yield* Ref.updateAndGet(openGenerations, (last) => last + 1),
                 requestIdleRelease,
                 superseded,
-                busyTurns: new Set(),
+                busyTurns: new Map(),
                 idleFiber: null,
                 pinnedSinceMs: null,
                 idleThreadUnloads: new Map(),

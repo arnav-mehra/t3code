@@ -34,6 +34,7 @@ export class ProcessDiagnostics extends Context.Service<
       readonly pid: number;
       readonly startTimeMs: number;
       readonly signal: ServerProcessSignal;
+      readonly requireIdle?: boolean;
     }) => Effect.Effect<ServerSignalProcessResult>;
   }
 >()("t3/diagnostics/ProcessDiagnostics") {}
@@ -123,6 +124,13 @@ export const make = Effect.fn("makeProcessDiagnostics")(function* () {
           ),
         };
       }
+      if (input.requireIdle && !selected.cleanupCandidate)
+        return {
+          pid: input.pid,
+          signal: input.signal,
+          signaled: false,
+          message: Option.some("Process is no longer an idle agent cleanup candidate."),
+        };
       if (!canSignalCategory(selected.category)) {
         return {
           pid: input.pid,

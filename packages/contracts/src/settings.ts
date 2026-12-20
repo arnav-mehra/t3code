@@ -1524,6 +1524,12 @@ export const ServerSettings = Schema.Struct({
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
+  agentBudgetsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  agentMaxTurns: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(6)),
+  ),
+  agentCpuBudget: ProcessWarningCpu.pipe(Schema.withDecodingDefault(Effect.succeed(800))),
+  agentMemoryBudget: ProcessWarningMemory.pipe(Schema.withDecodingDefault(Effect.succeed(16384))),
   processWarningsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   processWarningCpuPercent: ProcessWarningCpu.pipe(Schema.withDecodingDefault(Effect.succeed(300))),
   processWarningMemoryMiB: ProcessWarningMemory.pipe(
@@ -2353,6 +2359,12 @@ export const ServerSettingsPatch = Schema.Struct({
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   autoUpdateProviders: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
+  agentBudgetsEnabled: Schema.optionalKey(Schema.Boolean),
+  agentMaxTurns: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 })),
+  ),
+  agentCpuBudget: Schema.optionalKey(ProcessWarningCpu),
+  agentMemoryBudget: Schema.optionalKey(ProcessWarningMemory),
   processWarningsEnabled: Schema.optionalKey(Schema.Boolean),
   processWarningCpuPercent: Schema.optionalKey(ProcessWarningCpu),
   processWarningMemoryMiB: Schema.optionalKey(ProcessWarningMemory),

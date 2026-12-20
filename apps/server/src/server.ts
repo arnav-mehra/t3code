@@ -254,6 +254,7 @@ import * as NativeTelemetryClient from "./resourceTelemetry/NativeTelemetryClien
 import * as ResourceAttribution from "./resourceTelemetry/ResourceAttribution.ts";
 import * as ResourceMonitorBinary from "./resourceTelemetry/ResourceMonitorBinary.ts";
 import * as ProcessGroupMetrics from "./resourceTelemetry/ProcessGroupMetrics.ts";
+import { activityLayer } from "./resourceTelemetry/AgentResources.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as AntigravityUsage from "./provider/Drivers/AntigravityUsage.ts";
 import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
@@ -342,6 +343,7 @@ const layerExternalLauncher = ExternalLauncher.layer.pipe(
 );
 
 const layerResourceTelemetry = ResourceTelemetry.layer.pipe(
+  Layer.provide(activityLayer),
   Layer.provideMerge(layerNativeTelemetry),
   Layer.provideMerge(layerDesktopTelemetryReceiver),
 );
@@ -702,6 +704,7 @@ const layerTaskFolders = TaskFolders.layer.pipe(
 );
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
+  Layer.provide(activityLayer),
   Layer.provide(layerNativeTelemetry),
   Layer.provide(
     WorkflowForge.layer.pipe(

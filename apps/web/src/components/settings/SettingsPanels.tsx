@@ -631,6 +631,18 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(isBackgroundActivityDirty ? [gt`Background activity`] : []),
     ...(isElectron && settings.keepAwakeWhileOpen ? [gt`Keep awake while T3 Code is open`] : []),
+    ...(settings.agentBudgetsEnabled !== DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled
+      ? [gt`Agent resource budgets`]
+      : []),
+    ...(settings.agentMaxTurns !== DEFAULT_UNIFIED_SETTINGS.agentMaxTurns
+      ? [gt`Concurrent agent turns`]
+      : []),
+    ...(settings.agentCpuBudget !== DEFAULT_UNIFIED_SETTINGS.agentCpuBudget
+      ? [gt`Total agent CPU (%)`]
+      : []),
+    ...(settings.agentMemoryBudget !== DEFAULT_UNIFIED_SETTINGS.agentMemoryBudget
+      ? [gt`Total agent memory (MiB)`]
+      : []),
     ...(settings.processWarningsEnabled !== DEFAULT_UNIFIED_SETTINGS.processWarningsEnabled
       ? [gt`Warn agents about high resource usage`]
       : []),
@@ -777,6 +789,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
       keepAwakeWhileOpen: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileOpen,
+      agentBudgetsEnabled: DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled,
+      agentMaxTurns: DEFAULT_UNIFIED_SETTINGS.agentMaxTurns,
+      agentCpuBudget: DEFAULT_UNIFIED_SETTINGS.agentCpuBudget,
+      agentMemoryBudget: DEFAULT_UNIFIED_SETTINGS.agentMemoryBudget,
       processWarningsEnabled: DEFAULT_UNIFIED_SETTINGS.processWarningsEnabled,
       processWarningCpuPercent: DEFAULT_UNIFIED_SETTINGS.processWarningCpuPercent,
       processWarningMemoryMiB: DEFAULT_UNIFIED_SETTINGS.processWarningMemoryMiB,
@@ -2763,6 +2779,151 @@ export function MaintenanceSettingsPanel() {
 
       <SettingsSection id="background" title={gt`Background activity`}>
         <BackgroundActivitySettingsRow />
+        <SettingsRow
+          serverScoped
+          settingKeys={["agentBudgetsEnabled"]}
+          {...setting("agent-budgets")}
+          description={gt`Refuse new turns at any limit. Running tasks continue. CPU and memory checks require macOS agent telemetry.`}
+          control={
+            <ScopedSwitch
+              settingKeys={["agentBudgetsEnabled"]}
+              checked={settings.agentBudgetsEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ agentBudgetsEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Agent resource budgets`}
+            />
+          }
+          resetAction={
+            settings.agentBudgetsEnabled !== DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset to default`}
+                onClick={() =>
+                  updateSettings({
+                    agentBudgetsEnabled: DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["agentMaxTurns"]}
+          {...setting("agent-max-turns")}
+          description={gt`Maximum number of provider turns running at once.`}
+          control={
+            <Input
+              key={settings.agentMaxTurns}
+              aria-label={gt`Concurrent agent turns`}
+              size="sm"
+              type="number"
+              min={1}
+              max={1024}
+              className="w-28"
+              defaultValue={settings.agentMaxTurns}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              onBlur={(event) => {
+                const input = event.currentTarget;
+                if (input.validity.valid && Number.isInteger(input.valueAsNumber))
+                  updateSettings({ agentMaxTurns: input.valueAsNumber });
+                else input.value = String(settings.agentMaxTurns);
+              }}
+            />
+          }
+          resetAction={
+            settings.agentMaxTurns !== DEFAULT_UNIFIED_SETTINGS.agentMaxTurns ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset to default`}
+                onClick={() =>
+                  updateSettings({
+                    agentMaxTurns: DEFAULT_UNIFIED_SETTINGS.agentMaxTurns,
+                  })
+                }
+              />
+            ) : null
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["agentCpuBudget"]}
+          {...setting("agent-cpu-budget")}
+          description={gt`Across monitored agents and their subprocesses. Each full core counts as 100%.`}
+          control={
+            <Input
+              key={settings.agentCpuBudget}
+              aria-label={gt`Total agent CPU (%)`}
+              size="sm"
+              type="number"
+              min={1}
+              max={65536}
+              className="w-28"
+              defaultValue={settings.agentCpuBudget}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              onBlur={(event) => {
+                const input = event.currentTarget;
+                if (input.validity.valid && Number.isInteger(input.valueAsNumber))
+                  updateSettings({ agentCpuBudget: input.valueAsNumber });
+                else input.value = String(settings.agentCpuBudget);
+              }}
+            />
+          }
+          resetAction={
+            settings.agentCpuBudget !== DEFAULT_UNIFIED_SETTINGS.agentCpuBudget ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset to default`}
+                onClick={() =>
+                  updateSettings({
+                    agentCpuBudget: DEFAULT_UNIFIED_SETTINGS.agentCpuBudget,
+                  })
+                }
+              />
+            ) : null
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["agentMemoryBudget"]}
+          {...setting("agent-memory-budget")}
+          description={gt`Sum of resident memory across monitored agents and their subprocesses.`}
+          control={
+            <Input
+              key={settings.agentMemoryBudget}
+              aria-label={gt`Total agent memory (MiB)`}
+              size="sm"
+              type="number"
+              min={1}
+              max={16777216}
+              className="w-28"
+              defaultValue={settings.agentMemoryBudget}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              onBlur={(event) => {
+                const input = event.currentTarget;
+                if (input.validity.valid && Number.isInteger(input.valueAsNumber))
+                  updateSettings({ agentMemoryBudget: input.valueAsNumber });
+                else input.value = String(settings.agentMemoryBudget);
+              }}
+            />
+          }
+          resetAction={
+            settings.agentMemoryBudget !== DEFAULT_UNIFIED_SETTINGS.agentMemoryBudget ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset to default`}
+                onClick={() =>
+                  updateSettings({
+                    agentMemoryBudget: DEFAULT_UNIFIED_SETTINGS.agentMemoryBudget,
+                  })
+                }
+              />
+            ) : null
+          }
+        />
         <SettingsRow
           serverScoped
           settingKeys={["processWarningsEnabled"]}
