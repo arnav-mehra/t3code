@@ -1006,6 +1006,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "keep-display-awake-while-open",
+    title: msg("Keep display on while T3 Code is open"),
+    to: "/settings/maintenance",
+    desktopOnly: true,
+    macOnly: true,
+  },
+  {
     id: "keep-awake-while-open",
     title: msg("Keep awake while T3 Code is open"),
     to: "/settings/maintenance",

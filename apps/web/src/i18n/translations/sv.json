@@ -1,4 +1,6 @@
 {
+  "e47205bbe489d0ff": "Håll skärmen på när T3 Code är öppet",
+  "15c46722850b5dca": "Hindrar skärmen på denna Mac från att gå i vila när T3 Code är öppet. Du kan fortfarande låsa skärmen eller stänga locket.",
   "bc8b998cf60be1c5": "Resursbudgetar för agenter",
   "777a6c6f6e9669c7": "Nya turer nekas när en gräns nås. Pågående uppgifter fortsätter. CPU- och minneskontroller kräver agenttelemetri i macOS.",
   "b4719fddaf3fceea": "Samtidiga agentturer",
@@ -19244,7 +19246,7 @@
   "2bcccc63d8bf9734": "Återställ fortsätt trådar efter omstarter till standard",
   "648e1a87627b7bf8": "Hindra datorn från att gå i viloläge medan agenter arbetar, och låt den vila när de är klara. Att stänga locket på en bärbar dator försätter den ändå i viloläge.",
   "6c79046ad1a11f7d": "Återställ håll vaken medan agenter arbetar till standard",
-  "e8642a5ee2de2870": "Hindrar datorn från att gå i vila när T3 Code är öppet, även när agenterna är inaktiva. Skärmen kan släckas. Datorn kan fortfarande gå i vila när locket stängs.",
+  "55573c9263ba3f5b": "Hindrar datorn från att gå i vila när T3 Code är öppet, även när agenterna är inaktiva. Datorn kan fortfarande gå i vila när locket stängs.",
   "db29208c647c14ac": "Återställ inställningen för att hålla datorn vaken när T3 Code är öppet",
   "a468efeb1dea3419": "Granska processer, resursanvändning och loggar i den här miljön.",
   "87cd79254ab0a7e9": "Granska processer, resursanvändning och loggar i en miljö i taget.",

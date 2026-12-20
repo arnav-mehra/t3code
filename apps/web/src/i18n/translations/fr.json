@@ -1,4 +1,6 @@
 {
+  "e47205bbe489d0ff": "Garder l’écran allumé tant que T3 Code est ouvert",
+  "15c46722850b5dca": "Empêche la mise en veille de l’écran de ce Mac lorsque T3 Code est ouvert. Vous pouvez toujours verrouiller l’écran ou fermer le capot.",
   "bc8b998cf60be1c5": "Budgets de ressources des agents",
   "777a6c6f6e9669c7": "Tout seuil atteint bloque les nouveaux tours. Les tâches en cours continuent. Le contrôle du processeur et de la mémoire nécessite la télémétrie des agents macOS.",
   "b4719fddaf3fceea": "Tours simultanés des agents",
@@ -19454,7 +19456,7 @@
   "2bcccc63d8bf9734": "Réinitialiser la reprise des fils après un redémarrage à la valeur par défaut",
   "648e1a87627b7bf8": "Empêche l’ordinateur de se mettre en veille pendant que les agents travaillent, puis le laisse se mettre en veille quand ils ont terminé. Fermer le capot d’un portable le met quand même en veille.",
   "6c79046ad1a11f7d": "Réinitialiser le maintien en éveil pendant que les agents travaillent à la valeur par défaut",
-  "e8642a5ee2de2870": "Empêche la mise en veille de cet ordinateur tant que T3 Code est ouvert, même si les agents sont inactifs. L’écran peut s’éteindre. La fermeture du capot permet toujours la mise en veille.",
+  "55573c9263ba3f5b": "Empêche la mise en veille de cet ordinateur tant que T3 Code est ouvert, même si les agents sont inactifs. La fermeture du capot permet toujours la mise en veille.",
   "db29208c647c14ac": "Réinitialiser le maintien en éveil lorsque T3 Code est ouvert",
   "a468efeb1dea3419": "Inspectez les processus, l’utilisation des ressources et les journaux de cet environnement.",
   "87cd79254ab0a7e9": "Inspectez les processus, l’utilisation des ressources et les journaux d’un environnement à la fois.",

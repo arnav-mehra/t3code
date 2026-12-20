@@ -1,4 +1,6 @@
 {
+  "e47205bbe489d0ff": "Bildschirm bei geöffnetem T3 Code eingeschaltet lassen",
+  "15c46722850b5dca": "Verhindert den Ruhezustand des Bildschirms, solange T3 Code geöffnet ist. Du kannst den Bildschirm weiterhin sperren oder den Mac zuklappen.",
   "bc8b998cf60be1c5": "Ressourcenbudgets für Agenten",
   "777a6c6f6e9669c7": "Bei Erreichen eines Limits werden neue Runden abgelehnt. Laufende Aufgaben werden fortgesetzt. CPU- und Speicherprüfungen erfordern macOS-Agententelemetrie.",
   "b4719fddaf3fceea": "Parallele Agentenrunden",
@@ -19423,7 +19425,7 @@
   "2bcccc63d8bf9734": "Threads nach Neustarts fortsetzen auf Standard zurücksetzen",
   "648e1a87627b7bf8": "Verhindern, dass der Computer in den Ruhezustand wechselt, während Agenten arbeiten, und ihn danach wieder schlafen lassen. Das Zuklappen eines Laptops versetzt ihn trotzdem in den Ruhezustand.",
   "6c79046ad1a11f7d": "Wach halten, während Agenten arbeiten auf Standard zurücksetzen",
-  "e8642a5ee2de2870": "Dieser Computer bleibt wach, solange T3 Code geöffnet ist, auch wenn keine Agenten arbeiten. Der Bildschirm kann sich ausschalten. Beim Zuklappen ist der Ruhezustand weiterhin möglich.",
+  "55573c9263ba3f5b": "Dieser Computer bleibt wach, solange T3 Code geöffnet ist, auch wenn keine Agenten arbeiten. Beim Zuklappen ist der Ruhezustand weiterhin möglich.",
   "db29208c647c14ac": "Einstellung zum Verhindern des Ruhezustands bei geöffnetem T3 Code zurücksetzen",
   "a468efeb1dea3419": "Prozesse, Ressourcennutzung und Logs in dieser Umgebung untersuchen.",
   "87cd79254ab0a7e9": "Prozesse, Ressourcennutzung und Logs jeweils einer Umgebung untersuchen.",

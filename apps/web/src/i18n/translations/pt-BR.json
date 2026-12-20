@@ -1,4 +1,6 @@
 {
+  "e47205bbe489d0ff": "Manter a tela ligada enquanto o T3 Code estiver aberto",
+  "15c46722850b5dca": "Impede que a tela deste Mac entre em repouso enquanto o T3 Code estiver aberto. Você ainda pode bloquear a tela ou fechar a tampa.",
   "bc8b998cf60be1c5": "Limites de recursos dos agentes",
   "777a6c6f6e9669c7": "Ao atingir qualquer limite, novos turnos são recusados. As tarefas em execução continuam. As verificações de CPU e memória exigem telemetria de agentes do macOS.",
   "b4719fddaf3fceea": "Turnos simultâneos de agentes",
@@ -19384,7 +19386,7 @@
   "2bcccc63d8bf9734": "Redefinir a continuação de threads após reinicializações para o padrão",
   "648e1a87627b7bf8": "Impede que o computador entre em repouso enquanto os agentes trabalham e permite o repouso quando terminam. Fechar a tampa do notebook ainda o coloca em repouso.",
   "6c79046ad1a11f7d": "Redefinir manter acordado enquanto os agentes trabalham para o padrão",
-  "e8642a5ee2de2870": "Impede que o computador entre em repouso enquanto o T3 Code estiver aberto, mesmo com os agentes ociosos. A tela pode desligar. Fechar a tampa ainda permite o repouso.",
+  "55573c9263ba3f5b": "Impede que o computador entre em repouso enquanto o T3 Code estiver aberto, mesmo com os agentes ociosos. Fechar a tampa ainda permite o repouso.",
   "db29208c647c14ac": "Restaurar a configuração padrão de manter o computador ativo enquanto o T3 Code estiver aberto",
   "a468efeb1dea3419": "Inspecione processos, uso de recursos e logs neste ambiente.",
   "87cd79254ab0a7e9": "Inspecione processos, uso de recursos e logs em um ambiente por vez.",

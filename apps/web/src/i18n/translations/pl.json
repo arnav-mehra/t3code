@@ -1,4 +1,6 @@
 {
+  "e47205bbe489d0ff": "Pozostaw ekran włączony, gdy aplikacja T3 Code jest otwarta",
+  "15c46722850b5dca": "Zapobiega uśpieniu ekranu tego Maca, gdy aplikacja T3 Code jest otwarta. Nadal możesz zablokować ekran lub zamknąć pokrywę.",
   "bc8b998cf60be1c5": "Limity zasobów agentów",
   "777a6c6f6e9669c7": "Po osiągnięciu limitu nowe tury są odrzucane. Bieżące zadania trwają dalej. Kontrola procesora i pamięci wymaga telemetrii agentów macOS.",
   "b4719fddaf3fceea": "Równoczesne tury agentów",
@@ -20845,7 +20847,7 @@
   "2bcccc63d8bf9734": "Zresetuj kontynuowanie wątków po restartach do domyślnego",
   "648e1a87627b7bf8": "Nie pozwalaj komputerowi przechodzić w tryb uśpienia, gdy agenci pracują, i pozwól mu zasnąć po ich zakończeniu. Zamknięcie pokrywy laptopa nadal go usypia.",
   "6c79046ad1a11f7d": "Zresetuj nieusypianie podczas pracy agentów do domyślnego",
-  "e8642a5ee2de2870": "Zapobiega uśpieniu komputera, gdy aplikacja T3 Code jest otwarta, nawet jeśli agenci są bezczynni. Ekran może się wyłączyć. Zamknięcie pokrywy nadal pozwala na uśpienie.",
+  "55573c9263ba3f5b": "Zapobiega uśpieniu komputera, gdy aplikacja T3 Code jest otwarta, nawet jeśli agenci są bezczynni. Zamknięcie pokrywy nadal pozwala na uśpienie.",
   "db29208c647c14ac": "Przywróć domyślne ustawienie zapobiegania uśpieniu przy otwartej aplikacji T3 Code",
   "a468efeb1dea3419": "Sprawdzaj procesy, użycie zasobów i logi w tym środowisku.",
   "87cd79254ab0a7e9": "Sprawdzaj procesy, użycie zasobów i logi w jednym środowisku naraz.",

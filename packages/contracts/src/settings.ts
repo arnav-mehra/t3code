@@ -434,6 +434,7 @@ export const VoiceTranscriptionDestination = Schema.Union([
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
 
 export const ClientSettingsSchema = Schema.Struct({
+  keepDisplayAwakeWhileOpen: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   keepAwakeWhileOpen: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),

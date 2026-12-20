@@ -17,6 +17,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { ServerSettings, type ClientSettings } from "@t3tools/contracts";
+import { fromLenientJson } from "@t3tools/shared/schemaJson";
 
 import * as Electron from "electron";
 
@@ -155,7 +159,7 @@ const desktopClientSettings = Layer.effect(
     const settings = yield* DesktopClientSettings.make;
     // A local macOS preference can opt this Mac in before the first launch. Once the
     // client saves its settings, the normal switch owns the preference.
-    const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
+    const { platform, stateDir, serverSettingsPath } = yield* DesktopEnvironment.DesktopEnvironment;
     const localOptIn = () =>
       platform === "darwin" &&
       Electron.systemPreferences.getUserDefault("KeepAwakeWhileOpen", "boolean");
@@ -166,26 +170,74 @@ const desktopClientSettings = Layer.effect(
           : saved,
       ),
     );
-    let blocker: number | undefined;
+    let blocker:
+      | { id: number; mode: "prevent-display-sleep" | "prevent-app-suspension" }
+      | undefined;
     let written = false;
-    const configure = (enabled: boolean) =>
+    let client: ClientSettings | undefined;
+    let agentWake = false;
+    const apply = () =>
       Effect.sync(() => {
-        if (enabled && blocker === undefined) {
-          blocker = Electron.powerSaveBlocker.start("prevent-app-suspension");
-        } else if (!enabled && blocker !== undefined) {
-          Electron.powerSaveBlocker.stop(blocker);
-          blocker = undefined;
-        }
+        const mode = !client?.keepAwakeWhileOpen
+          ? undefined
+          : platform === "darwin" && agentWake && client.keepDisplayAwakeWhileOpen
+            ? "prevent-display-sleep"
+            : "prevent-app-suspension";
+        if (blocker?.mode === mode) return;
+        const old = blocker;
+        blocker = mode ? { mode, id: Electron.powerSaveBlocker.start(mode) } : undefined;
+        if (old) Electron.powerSaveBlocker.stop(old.id);
       });
-    yield* Effect.addFinalizer(() => configure(false));
+    const configure = (value: ClientSettings | undefined) =>
+      Effect.suspend(() => {
+        client = value;
+        return apply();
+      });
+    yield* Effect.addFinalizer(() => configure(undefined));
+
+    // The agent switch belongs to the local server. Watch the parent directory so
+    // atomic settings saves also take effect with all renderer windows closed.
+    if (platform === "darwin") {
+      const fs = yield* FileSystem.FileSystem;
+      const decode = Schema.decodeUnknownEffect(
+        fromLenientJson(
+          Schema.Struct({
+            keepAwakeWhileAgentsWork: ServerSettings.fields.keepAwakeWhileAgentsWork,
+          }),
+        ),
+      );
+      const refresh = fs.readFileString(serverSettingsPath).pipe(
+        Effect.catchTags({
+          PlatformError: (error) =>
+            error.reason._tag === "NotFound" ? Effect.succeed("{}") : Effect.fail(error),
+        }),
+        Effect.flatMap(decode),
+        Effect.map((settings) => settings.keepAwakeWhileAgentsWork),
+        Effect.orElseSucceed(() => false),
+        Effect.flatMap((enabled) => {
+          agentWake = enabled;
+          return apply();
+        }),
+      );
+      yield* Effect.forkScoped(
+        Effect.gen(function* () {
+          yield* refresh;
+          yield* fs.watch(stateDir).pipe(
+            Stream.filter(
+              (event) => event.path === "settings.json" || event.path === serverSettingsPath,
+            ),
+            Stream.debounce("80 millis"),
+            Stream.runForEach(() => refresh),
+          );
+        }).pipe(Effect.catch(() => Effect.logWarning("Unable to watch local sleep settings"))),
+      );
+    }
     const app = yield* ElectronApp.ElectronApp;
     yield* Effect.forkScoped(
       app.whenReady.pipe(
         Effect.andThen(get),
         Effect.flatMap((saved) =>
-          !written && Option.isSome(saved)
-            ? configure(saved.value.keepAwakeWhileOpen)
-            : Effect.void,
+          !written && Option.isSome(saved) ? configure(saved.value) : Effect.void,
         ),
         Effect.catch((error) =>
           Effect.logWarning("Could not restore the desktop sleep preference", error),
@@ -198,7 +250,7 @@ const desktopClientSettings = Layer.effect(
         yield* settings.set(value);
         if (localOptIn()) Electron.systemPreferences.removeUserDefault("KeepAwakeWhileOpen");
         written = true;
-        yield* configure(value.keepAwakeWhileOpen);
+        yield* configure(value);
       }),
     });
   }),

@@ -57,6 +57,7 @@ import {
 } from "../../components/desktopUpdate.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
+import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { isElectron } from "../../env";
 import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
 import {
@@ -630,6 +631,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Continue threads after restarts`]
       : []),
     ...(isBackgroundActivityDirty ? [gt`Background activity`] : []),
+    ...(isElectron && settings.keepDisplayAwakeWhileOpen
+      ? [gt`Keep display on while T3 Code is open`]
+      : []),
     ...(isElectron && settings.keepAwakeWhileOpen ? [gt`Keep awake while T3 Code is open`] : []),
     ...(settings.agentBudgetsEnabled !== DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled
       ? [gt`Agent resource budgets`]
@@ -788,6 +792,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
+      keepDisplayAwakeWhileOpen: DEFAULT_UNIFIED_SETTINGS.keepDisplayAwakeWhileOpen,
       keepAwakeWhileOpen: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileOpen,
       agentBudgetsEnabled: DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled,
       agentMaxTurns: DEFAULT_UNIFIED_SETTINGS.agentMaxTurns,
@@ -2701,7 +2706,10 @@ export function MaintenanceSettingsPanel() {
   const gt = useGT();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const { scope, environment, connectedEnvironments, configPending } = useSettingsScope();
+  const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
+  const { scope, environment, connectedEnvironments, configPending, targets } = useSettingsScope();
+  const localAgentWake = targets.find((target) => target.environmentId === localEnvironmentId)
+    ?.settings.keepAwakeWhileAgentsWork;
   const environmentId = environment?.environmentId ?? null;
   const isEnvironmentScope = scope.environmentIds.length === 1 && environmentId !== null;
   const hasServerTargets = connectedEnvironments.length > 0;
@@ -3064,7 +3072,7 @@ export function MaintenanceSettingsPanel() {
         {isElectron ? (
           <SettingsRow
             {...setting("keep-awake-while-open")}
-            description={gt`Prevent this computer from sleeping while T3 Code is open, even when agents are idle. The display can turn off. Closing the lid still allows sleep.`}
+            description={gt`Prevent this computer from sleeping while T3 Code is open, even when agents are idle. Closing the lid still allows sleep.`}
             resetAction={
               settings.keepAwakeWhileOpen ? (
                 <SettingResetButton
@@ -3085,6 +3093,32 @@ export function MaintenanceSettingsPanel() {
                 }
                 aria-label={gt`Keep awake while T3 Code is open`}
               />
+            }
+          />
+        ) : null}
+        {isElectron &&
+        isMacPlatform(navigator.platform) &&
+        localAgentWake &&
+        settings.keepAwakeWhileOpen ? (
+          <SettingsRow
+            {...setting("keep-display-awake-while-open")}
+            description={gt`Prevent this Mac’s display from sleeping while T3 Code is open. You can still lock the screen or close the lid.`}
+            control={
+              <Switch
+                checked={settings.keepDisplayAwakeWhileOpen}
+                onCheckedChange={(checked) =>
+                  updateSettings({ keepDisplayAwakeWhileOpen: Boolean(checked) })
+                }
+                aria-label={gt`Keep display on while T3 Code is open`}
+              />
+            }
+            resetAction={
+              settings.keepDisplayAwakeWhileOpen ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset to default`}
+                  onClick={() => updateSettings({ keepDisplayAwakeWhileOpen: false })}
+                />
+              ) : null
             }
           />
         ) : null}

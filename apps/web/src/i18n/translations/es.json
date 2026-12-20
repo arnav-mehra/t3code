@@ -1,4 +1,6 @@
 {
+  "e47205bbe489d0ff": "Mantener la pantalla encendida mientras T3 Code esté abierto",
+  "15c46722850b5dca": "Evita que la pantalla de este Mac entre en reposo mientras T3 Code esté abierto. Puedes bloquear la pantalla o cerrar la tapa.",
   "bc8b998cf60be1c5": "Presupuestos de recursos de agentes",
   "777a6c6f6e9669c7": "Al alcanzar un límite se rechazan los turnos nuevos. Las tareas en curso continúan. Las comprobaciones de CPU y memoria requieren telemetría de agentes de macOS.",
   "b4719fddaf3fceea": "Turnos simultáneos de agentes",
@@ -19353,7 +19355,7 @@
   "2bcccc63d8bf9734": "Restablecer continuar hilos tras reiniciar al valor predeterminado",
   "648e1a87627b7bf8": "Evita que el equipo entre en reposo mientras los agentes trabajan y deja que lo haga cuando terminen. Cerrar la tapa de un portátil lo pone en reposo igualmente.",
   "6c79046ad1a11f7d": "Restablecer mantener activo mientras los agentes trabajan al valor predeterminado",
-  "e8642a5ee2de2870": "Evita que el equipo entre en reposo mientras T3 Code esté abierto, incluso si los agentes están inactivos. La pantalla puede apagarse. Cerrar la tapa sigue permitiendo el reposo.",
+  "55573c9263ba3f5b": "Evita que el equipo entre en reposo mientras T3 Code esté abierto, incluso si los agentes están inactivos. Cerrar la tapa sigue permitiendo el reposo.",
   "db29208c647c14ac": "Restablecer la opción de mantener el equipo activo mientras T3 Code esté abierto",
   "a468efeb1dea3419": "Inspecciona los procesos, el uso de recursos y los registros de este entorno.",
   "87cd79254ab0a7e9": "Inspecciona los procesos, el uso de recursos y los registros de un entorno cada vez.",

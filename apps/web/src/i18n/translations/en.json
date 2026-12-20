@@ -1,4 +1,6 @@
 {
+  "e47205bbe489d0ff": "Keep display on while T3 Code is open",
+  "15c46722850b5dca": "Prevent this Mac’s display from sleeping while T3 Code is open. You can still lock the screen or close the lid.",
   "bc8b998cf60be1c5": "Agent resource budgets",
   "777a6c6f6e9669c7": "Refuse new turns at any limit. Running tasks continue. CPU and memory checks require macOS agent telemetry.",
   "b4719fddaf3fceea": "Concurrent agent turns",
@@ -19130,7 +19132,7 @@
   "2bcccc63d8bf9734": "Reset continue threads after restarts to default",
   "648e1a87627b7bf8": "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.",
   "6c79046ad1a11f7d": "Reset keep awake while agents work to default",
-  "e8642a5ee2de2870": "Prevent this computer from sleeping while T3 Code is open, even when agents are idle. The display can turn off. Closing the lid still allows sleep.",
+  "55573c9263ba3f5b": "Prevent this computer from sleeping while T3 Code is open, even when agents are idle. Closing the lid still allows sleep.",
   "db29208c647c14ac": "Reset keep awake while T3 Code is open to default",
   "a468efeb1dea3419": "Inspect processes, resource use, and logs on this environment.",
   "87cd79254ab0a7e9": "Inspect processes, resource use, and logs on one environment at a time.",
