@@ -48,6 +48,7 @@ import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
+import { UsageSwitchDialog } from "./chat/UsageSwitchDialog";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import {
   isThreadEnvironmentLocked,
@@ -4163,6 +4164,39 @@ export default function ChatView(props: ChatViewProps) {
       {embedded ? null : (
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
       )}
+      {!embedded &&
+        !backgroundThread &&
+        !poppedOut &&
+        canOperateThread &&
+        !isWorking &&
+        !isSendBusy &&
+        !pendingApprovals.length &&
+        !pendingUserInputs.length &&
+        (isLocalDraftThread || supportsProviderSwitchingViaHandoff) &&
+        activeThreadShell?.settledOverride !== "settled" &&
+        selectedProviderEntry &&
+        activeUsageModel &&
+        (!pendingHandoffSelection ||
+          pendingHandoffSelection.instanceId === selectedProviderEntry.instanceId) && (
+          <UsageSwitchDialog
+            environmentId={environmentId}
+            source={selectedProviderEntry}
+            model={activeUsageModel}
+            entries={providerInstanceEntries}
+            settings={settings}
+            failure={
+              limitRecoveryRun &&
+              serverRuntime?.providerInstanceId === selectedProviderEntry.instanceId
+                ? {
+                    id: limitRecoveryRun.runId,
+                    resetAt: limitRecoveryResetAt ?? serverRuntime.usageLimitResetAt ?? null,
+                    code: serverRuntime.lastErrorCode ?? null,
+                  }
+                : null
+            }
+            select={onProviderModelSelectStable}
+          />
+        )}
       {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
       <div
         className={cn(
