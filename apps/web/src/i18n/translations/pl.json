@@ -1,4 +1,10 @@
 {
+  "7de31f702c248566": "Ostrzegaj agentów o dużym zużyciu zasobów",
+  "1c6e606657f2ca46": "Po przekroczeniu jednego z limitów przez 30 sekund aktywny agent otrzyma ostrzeżenie najwyżej raz na 10 minut w każdym wątku. T3 nigdy nie zatrzymuje procesów automatycznie.",
+  "56fb93974a849209": "Procesor na proces (%)",
+  "4652243b2584b4b8": "100% oznacza pełne wykorzystanie jednego rdzenia.",
+  "cdae91adff0b40ce": "Pamięć na proces (MiB)",
+  "cdb8a78b095f4386": "Pamięć rezydentna jest mierzona osobno dla każdego procesu.",
   "b671f547b12cee48": "Zmień model",
   "c5848590b4afbff0": "Dostawca i model",
   "e82b4d7789e788e1": "Wybierz inny model",

@@ -1,4 +1,10 @@
 {
+  "7de31f702c248566": "Avisar agentes sobre alto consumo de recursos",
+  "1c6e606657f2ca46": "Se algum limite for excedido por 30 segundos, o agente ativo receberá no máximo um aviso a cada 10 minutos por conversa. O T3 nunca interrompe processos automaticamente.",
+  "56fb93974a849209": "CPU por processo (%)",
+  "4652243b2584b4b8": "100% equivale ao uso total de um núcleo da CPU.",
+  "cdae91adff0b40ce": "Memória por processo (MiB)",
+  "cdb8a78b095f4386": "A memória residente é medida separadamente para cada processo.",
   "b671f547b12cee48": "Trocar de modelo",
   "c5848590b4afbff0": "Provedor e modelo",
   "e82b4d7789e788e1": "Escolher outro modelo",

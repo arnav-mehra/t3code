@@ -1,4 +1,10 @@
 {
+  "7de31f702c248566": "Avertir les agents en cas de forte consommation de ressources",
+  "1c6e606657f2ca46": "Si un seuil est dépassé pendant 30 secondes, l’agent actif est averti au plus une fois toutes les 10 minutes par fil. T3 n’arrête jamais les processus automatiquement.",
+  "56fb93974a849209": "Processeur par processus (%)",
+  "4652243b2584b4b8": "100 % correspond à un cœur entièrement utilisé.",
+  "cdae91adff0b40ce": "Mémoire par processus (Mio)",
+  "cdb8a78b095f4386": "La mémoire résidente est mesurée séparément pour chaque processus.",
   "b671f547b12cee48": "Changer de modèle",
   "c5848590b4afbff0": "Fournisseur et modèle",
   "e82b4d7789e788e1": "Choisir un autre modèle",

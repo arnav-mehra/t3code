@@ -8,7 +8,7 @@ import { NativeTelemetryClient, NativeTelemetryUnavailable } from "./NativeTelem
 const round = (value: number) => Math.round(value * 10) / 10;
 const mib = (bytes: number) => round(bytes / 1024 ** 2);
 
-function ownedProcesses(
+export function ownedProcesses(
   samples: ReadonlyArray<ResourceMonitorProcessSample>,
   roots: ReadonlyMap<number, AgentProcess> | undefined,
   threadId: ThreadId,

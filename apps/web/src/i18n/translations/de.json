@@ -1,4 +1,10 @@
 {
+  "7de31f702c248566": "Agenten bei hoher Ressourcennutzung warnen",
+  "1c6e606657f2ca46": "Wird ein Grenzwert 30 Sekunden lang überschritten, wird der aktive Agent pro Thread höchstens alle 10 Minuten gewarnt. T3 stoppt Prozesse nie automatisch.",
+  "56fb93974a849209": "CPU pro Prozess (%)",
+  "4652243b2584b4b8": "100 % entspricht einem voll ausgelasteten CPU-Kern.",
+  "cdae91adff0b40ce": "Speicher pro Prozess (MiB)",
+  "cdb8a78b095f4386": "Der residente Speicher wird für jeden Prozess separat erfasst.",
   "b671f547b12cee48": "Modell wechseln",
   "c5848590b4afbff0": "Anbieter und Modell",
   "e82b4d7789e788e1": "Anderes Modell auswählen",

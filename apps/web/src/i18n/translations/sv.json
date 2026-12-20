@@ -1,4 +1,10 @@
 {
+  "7de31f702c248566": "Varna agenter vid hög resursanvändning",
+  "1c6e606657f2ca46": "Om en gräns överskrids i 30 sekunder varnas den aktiva agenten högst en gång var tionde minut per tråd. T3 stoppar aldrig processer automatiskt.",
+  "56fb93974a849209": "CPU per process (%)",
+  "4652243b2584b4b8": "100 % motsvarar en fullt utnyttjad processorkärna.",
+  "cdae91adff0b40ce": "Minne per process (MiB)",
+  "cdb8a78b095f4386": "Resident minne mäts separat för varje process.",
   "b671f547b12cee48": "Byt modell",
   "c5848590b4afbff0": "Leverantör och modell",
   "e82b4d7789e788e1": "Välj en annan modell",

@@ -1013,6 +1013,24 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("caffeinate sleep prevent stay awake power laptop lid inhibit")],
   },
   {
+    id: "process-warnings-enabled",
+    title: msg("Warn agents about high resource usage"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+  },
+  {
+    id: "process-warning-cpu-percent",
+    title: msg("CPU per process (%)"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+  },
+  {
+    id: "process-warning-memory-mi-b",
+    title: msg("Memory per process (MiB)"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+  },
+  {
     id: "keep-awake-while-agents-work",
     title: msg("Keep awake while agents work"),
     to: "/settings/maintenance",

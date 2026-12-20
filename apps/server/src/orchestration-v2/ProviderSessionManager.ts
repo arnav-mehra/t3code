@@ -3,6 +3,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
+  MessageId,
   isOrchestrationV2WorkActive,
   ModelSelection,
   type OrchestrationV2AppThread,
@@ -72,6 +73,7 @@ import {
   expandEnvironmentReferences,
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
+import { startProcessWarnings } from "../resourceTelemetry/ProcessWarnings.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -2440,6 +2442,60 @@ export const layerWithOptions = (
         }
         return false;
       };
+
+      yield* startProcessWarnings(
+        Ref.get(sessions).pipe(
+          Effect.map((entries) => {
+            const ids = new Set<ThreadId>();
+            for (const entry of entries.values())
+              if (entry.busyTurns.size) for (const id of entry.attachedThreadIds) ids.add(id);
+            return ids;
+          }),
+        ),
+        (threadId, text) =>
+          Effect.gen(function* () {
+            const { runs, providerThreads, providerTurns } =
+              yield* projectionStore.getThreadRecords(threadId, [
+                "runs",
+                "providerThreads",
+                "providerTurns",
+              ]);
+            const run = runs.findLast((r) => r.status === "running" && r.activeAttemptId !== null);
+            if (!run) return;
+            const providerThread = providerThreads.find((t) => t.id === run.providerThreadId);
+            const turn = providerTurns.findLast(
+              (t) =>
+                t.status === "running" &&
+                t.runAttemptId === run.activeAttemptId &&
+                t.providerThreadId === run.providerThreadId,
+            );
+            if (!providerThread?.providerSessionId || !turn) return;
+            const entry = (yield* Ref.get(sessions)).get(
+              sessionKey(providerThread.providerSessionId),
+            );
+            if (
+              !entry?.attachedThreadIds.has(threadId) ||
+              !entry.busyTurns.has(busyTurnKey(providerThread.id, run.ordinal))
+            )
+              return;
+            // Ephemeral steering only. Never enqueue a follow-up if the turn ends or declines steering.
+            yield* entry.exposedRuntime.steerTurn({
+              threadId,
+              runId: run.id,
+              providerThread,
+              providerTurnId: turn.id,
+              message: {
+                messageId: MessageId.make(
+                  `resource-warning:${turn.id}:${yield* Clock.currentTimeMillis}`,
+                ),
+                text,
+                attachments: [],
+                createdBy: "system",
+                creationSource: "server",
+              },
+            });
+          }).pipe(Effect.timeoutOption("5 seconds"), Effect.ignore),
+      );
 
       const updateIdleThreadUnload = (
         providerSessionId: ProviderSessionId,

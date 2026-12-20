@@ -1,4 +1,10 @@
 {
+  "7de31f702c248566": "Warn agents about high resource usage",
+  "1c6e606657f2ca46": "After 30 seconds above either limit, warn the active agent at most once every 10 minutes per thread. T3 never stops processes automatically.",
+  "56fb93974a849209": "CPU per process (%)",
+  "4652243b2584b4b8": "100% equals one fully used CPU core.",
+  "cdae91adff0b40ce": "Memory per process (MiB)",
+  "cdb8a78b095f4386": "Uses resident memory for each process separately.",
   "b671f547b12cee48": "Switch model",
   "c5848590b4afbff0": "Provider and model",
   "e82b4d7789e788e1": "Choose another model",

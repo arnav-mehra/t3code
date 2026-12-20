@@ -631,6 +631,15 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(isBackgroundActivityDirty ? [gt`Background activity`] : []),
     ...(isElectron && settings.keepAwakeWhileOpen ? [gt`Keep awake while T3 Code is open`] : []),
+    ...(settings.processWarningsEnabled !== DEFAULT_UNIFIED_SETTINGS.processWarningsEnabled
+      ? [gt`Warn agents about high resource usage`]
+      : []),
+    ...(settings.processWarningCpuPercent !== DEFAULT_UNIFIED_SETTINGS.processWarningCpuPercent
+      ? [gt`CPU per process (%)`]
+      : []),
+    ...(settings.processWarningMemoryMiB !== DEFAULT_UNIFIED_SETTINGS.processWarningMemoryMiB
+      ? [gt`Memory per process (MiB)`]
+      : []),
     ...(settings.keepAwakeWhileAgentsWork !== DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork
       ? [gt`Keep awake while agents work`]
       : []),
@@ -768,6 +777,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
       keepAwakeWhileOpen: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileOpen,
+      processWarningsEnabled: DEFAULT_UNIFIED_SETTINGS.processWarningsEnabled,
+      processWarningCpuPercent: DEFAULT_UNIFIED_SETTINGS.processWarningCpuPercent,
+      processWarningMemoryMiB: DEFAULT_UNIFIED_SETTINGS.processWarningMemoryMiB,
       keepAwakeWhileAgentsWork: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork,
       backgroundActivityProfile: DEFAULT_UNIFIED_SETTINGS.backgroundActivityProfile,
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
@@ -2751,6 +2763,114 @@ export function MaintenanceSettingsPanel() {
 
       <SettingsSection id="background" title={gt`Background activity`}>
         <BackgroundActivitySettingsRow />
+        <SettingsRow
+          serverScoped
+          settingKeys={["processWarningsEnabled"]}
+          {...setting("process-warnings-enabled")}
+          description={gt`After 30 seconds above either limit, warn the active agent at most once every 10 minutes per thread. T3 never stops processes automatically.`}
+          control={
+            <ScopedSwitch
+              settingKeys={["processWarningsEnabled"]}
+              checked={settings.processWarningsEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ processWarningsEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Warn agents about high resource usage`}
+            />
+          }
+          resetAction={
+            settings.processWarningsEnabled !== DEFAULT_UNIFIED_SETTINGS.processWarningsEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset to default`}
+                onClick={() =>
+                  updateSettings({
+                    processWarningsEnabled: DEFAULT_UNIFIED_SETTINGS.processWarningsEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["processWarningCpuPercent"]}
+          {...setting("process-warning-cpu-percent")}
+          description={gt`100% equals one fully used CPU core.`}
+          control={
+            <Input
+              key={settings.processWarningCpuPercent}
+              aria-label={gt`CPU per process (%)`}
+              size="sm"
+              type="number"
+              min={1}
+              max={65536}
+              className="w-28"
+              defaultValue={settings.processWarningCpuPercent}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              onBlur={(event) => {
+                const input = event.currentTarget;
+                if (input.validity.valid && Number.isInteger(input.valueAsNumber))
+                  updateSettings({ processWarningCpuPercent: input.valueAsNumber });
+                else input.value = String(settings.processWarningCpuPercent);
+              }}
+            />
+          }
+          resetAction={
+            settings.processWarningCpuPercent !==
+            DEFAULT_UNIFIED_SETTINGS.processWarningCpuPercent ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset to default`}
+                onClick={() =>
+                  updateSettings({
+                    processWarningCpuPercent: DEFAULT_UNIFIED_SETTINGS.processWarningCpuPercent,
+                  })
+                }
+              />
+            ) : null
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["processWarningMemoryMiB"]}
+          {...setting("process-warning-memory-mi-b")}
+          description={gt`Uses resident memory for each process separately.`}
+          control={
+            <Input
+              key={settings.processWarningMemoryMiB}
+              aria-label={gt`Memory per process (MiB)`}
+              size="sm"
+              type="number"
+              min={1}
+              max={16777216}
+              className="w-28"
+              defaultValue={settings.processWarningMemoryMiB}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              onBlur={(event) => {
+                const input = event.currentTarget;
+                if (input.validity.valid && Number.isInteger(input.valueAsNumber))
+                  updateSettings({ processWarningMemoryMiB: input.valueAsNumber });
+                else input.value = String(settings.processWarningMemoryMiB);
+              }}
+            />
+          }
+          resetAction={
+            settings.processWarningMemoryMiB !==
+            DEFAULT_UNIFIED_SETTINGS.processWarningMemoryMiB ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset to default`}
+                onClick={() =>
+                  updateSettings({
+                    processWarningMemoryMiB: DEFAULT_UNIFIED_SETTINGS.processWarningMemoryMiB,
+                  })
+                }
+              />
+            ) : null
+          }
+        />
         <SettingsRow
           serverScoped
           settingKeys={["keepAwakeWhileAgentsWork"]}

@@ -1490,6 +1490,9 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
 
+const ProcessWarningCpu = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65536 }));
+const ProcessWarningMemory = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16777216 }));
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1520,6 +1523,11 @@ export const ServerSettings = Schema.Struct({
   autoUpdateProviders: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  processWarningsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  processWarningCpuPercent: ProcessWarningCpu.pipe(Schema.withDecodingDefault(Effect.succeed(300))),
+  processWarningMemoryMiB: ProcessWarningMemory.pipe(
+    Schema.withDecodingDefault(Effect.succeed(4096)),
   ),
   /** Holds an OS sleep inhibitor while any run is active; closing a laptop lid still sleeps it. */
   keepAwakeWhileAgentsWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -2345,6 +2353,9 @@ export const ServerSettingsPatch = Schema.Struct({
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   autoUpdateProviders: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
+  processWarningsEnabled: Schema.optionalKey(Schema.Boolean),
+  processWarningCpuPercent: Schema.optionalKey(ProcessWarningCpu),
+  processWarningMemoryMiB: Schema.optionalKey(ProcessWarningMemory),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
