@@ -101,6 +101,8 @@ import {
   usePrimaryEnvironmentId,
 } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { Textarea } from "../ui/textarea";
+import { compileFileOrder } from "../pullRequest/pullRequestFileOrder";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
@@ -1791,6 +1793,65 @@ function hasCustomPrSections(
   );
 }
 
+function PullRequestFileOrderSetting() {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const saved = useScopedSettings().pullRequestFileOrder;
+  const update = useUpdateScopedSettings();
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? saved;
+  const { invalidLine } = compileFileOrder(text);
+  const save = (value: string) => {
+    update({ pullRequestFileOrder: value });
+    setDraft(null);
+  };
+  return (
+    <SettingsRow
+      {...setting("pull-request-file-order")}
+      description={gt`Enter one RE2 regex per line without surrounding slashes. The first match on the repository-relative path wins. Unmatched files follow in the usual order.`}
+      resetAction={
+        text || saved ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset pull request file order`}
+            onClick={() => save("")}
+          />
+        ) : null
+      }
+    >
+      <div className="flex flex-col gap-2">
+        <Textarea
+          aria-label={gt`File path patterns`}
+          aria-invalid={invalidLine !== null}
+          rows={4}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- literal regex examples
+          placeholder={"^src/\n^tests/\n\\.md$"}
+          value={text}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+        />
+        <div className="flex items-center justify-end gap-2">
+          {invalidLine !== null && (
+            <span
+              role="alert"
+              className="mr-auto text-xs text-destructive"
+            >{gt`Invalid RE2 pattern on line ${{ line: invalidLine }}.`}</span>
+          )}
+          {text !== saved && (
+            <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>{gt`Cancel`}</Button>
+          )}
+          <Button
+            size="sm"
+            disabled={invalidLine !== null || text === saved}
+            onClick={() => save(text)}
+          >{gt`Save order`}</Button>
+        </div>
+      </div>
+    </SettingsRow>
+  );
+}
+
 export function DiffsSettingsPanel() {
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -1939,6 +2000,7 @@ export function DiffsSettingsPanel() {
             />
           }
         />
+        <PullRequestFileOrderSetting />
         <PullRequestLinksOpenInAppSetting />
         <SettingsRow
           {...setting("pull-request-expanded-sections")}

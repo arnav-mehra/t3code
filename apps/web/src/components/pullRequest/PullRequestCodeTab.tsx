@@ -84,6 +84,7 @@ import {
 } from "@t3tools/client-runtime/pull-request-editing";
 import { fileDiffRows } from "@t3tools/client-runtime/review-guide-tour";
 import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
+import { orderPullRequestFiles } from "./pullRequestFileOrder";
 import { orderDiffFilesForReview } from "@t3tools/client-runtime/diff-file-order";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import {
@@ -503,6 +504,7 @@ function PullRequestCodeTab({
   // Initialize the shared tokenizer and workers while the diff request is still pending.
   const workerPoolReady = useDiffWorkerPoolReady(useDiffWorkerPool());
   const settings = useClientSettings((settings) => ({
+    pullRequestFileOrder: settings.pullRequestFileOrder,
     diffFilesCollapsed: settings.diffFilesCollapsed,
     diffIgnoreWhitespace: settings.diffIgnoreWhitespace,
     diffLayout: settings.diffLayout,
@@ -737,9 +739,10 @@ function PullRequestCodeTab({
     commit === null && (review.inlineComment || onAddToAgentSelection !== undefined);
   const {
     parsedSlices,
-    loadedFiles: pagedFiles,
+    loadedFiles: defaultFiles,
     sourceFileStats,
   } = diffModel(loadedSlices, `pull-request:${scopeKey}:${ignoreWhitespace}`, ignoreWhitespace);
+  const pagedFiles = orderPullRequestFiles(defaultFiles, settings.pullRequestFileOrder);
   const withheldResults = useAtomValue(
     withheldFileDiffsAtom(
       JSON.stringify({ environmentId, input: withheldInput, paths: withheldPaths }),

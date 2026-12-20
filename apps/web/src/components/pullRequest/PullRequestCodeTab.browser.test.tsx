@@ -625,3 +625,26 @@ it("refreshes inline review pagination when comment count or cursor changes", as
     .element(screen.getByRole("button", { name: "Load more comments", exact: true }))
     .toBeVisible();
 });
+
+it("prioritizes the first matching path rule and keeps unmatched files in review order", async () => {
+  const { tab } = setup({ paged: false });
+  mocks.withTestFile = true;
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    pullRequestFileOrder: "\\.generated\\.ts$\n^early-[02]",
+  });
+  using _preferences = {
+    [Symbol.dispose]() {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    },
+  };
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[900px]";
+  await using screen = await render(tab(0), { container });
+  const header = (path: string) => screen.getByText(path, { exact: true }).first();
+  await expect.element(header("early-2.generated.ts")).toBeVisible();
+  await expect.element(header("early-1.test.ts")).toBeVisible();
+  const top = (path: string) => header(path).element().getBoundingClientRect().top;
+  expect(top("early-2.generated.ts")).toBeLessThan(top("early-0.ts"));
+  expect(top("early-0.ts")).toBeLessThan(top("early-1.test.ts"));
+});

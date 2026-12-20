@@ -71,6 +71,7 @@
     "pdfjs-dist": "6.4.299",
     "pele": "catalog:",
     "property-information": "^7.2.0",
+    "re2js": "2.10.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "saxes": "6.0.0",

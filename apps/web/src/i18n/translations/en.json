@@ -1,4 +1,10 @@
 {
+  "a737bb5ad047900f": "Pull request file order",
+  "1cce0e0bdca10b5b": "Reset pull request file order",
+  "e308b87dd0ba6898": "File path patterns",
+  "53d5e5e09bb7c953": "Save order",
+  "3167d51b1e7bd526": ["Invalid RE2 pattern on line ", ["line"], "."],
+  "b25a862e607a6f98": "Enter one RE2 regex per line without surrounding slashes. The first match on the repository-relative path wins. Unmatched files follow in the usual order.",
   "ef114d53bdcf0866": "Sections expanded on open",
   "f1aea93caa4236c6": "Reset expanded pull request sections to default",
   "9fee73fef652b246": "Comments",

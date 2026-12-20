@@ -1425,6 +1425,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("address bar duckduckgo google bing brave kagi ecosia custom url")],
   },
   {
+    id: "pull-request-file-order",
+    title: msg("Pull request file order"),
+    to: "/settings/diffs",
+    searchTerms: ["github pr changed files regex regexp regular expressions sort paths priority"],
+  },
+  {
     id: "pull-request-expanded-sections",
     title: msg("Sections expanded on open"),
     to: "/settings/diffs",

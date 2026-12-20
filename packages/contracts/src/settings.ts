@@ -556,6 +556,7 @@ export const ClientSettingsSchema = Schema.Struct({
     PullRequestMergeMethod,
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 
+  pullRequestFileOrder: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   pullRequestExpandedSections: Schema.Struct({
     description: Schema.Boolean,
     checks: Schema.Boolean,

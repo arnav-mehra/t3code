@@ -1,4 +1,10 @@
 {
+  "a737bb5ad047900f": "Filordning i pull requests",
+  "1cce0e0bdca10b5b": "Återställ filordning i pull requests",
+  "e308b87dd0ba6898": "Mönster för filsökvägar",
+  "53d5e5e09bb7c953": "Spara ordning",
+  "3167d51b1e7bd526": ["Ogiltigt RE2-mönster på rad ", ["line"], "."],
+  "b25a862e607a6f98": "Ange ett RE2-uttryck per rad utan omgivande snedstreck. Första träffen för sökvägen relativt kodförrådet gäller. Övriga filer följer i vanlig ordning.",
   "ef114d53bdcf0866": "Avsnitt som visas utfällda vid öppning",
   "f1aea93caa4236c6": "Återställ vilka avsnitt i pull requests som är utfällda som standard",
   "9fee73fef652b246": "Kommentarer",
