@@ -1,4 +1,11 @@
 {
+  "3e5db39b8d941596": [
+    "När du slutar spela in skickar ",
+    ["environment"],
+    " inspelningen till ",
+    ["provider"],
+    "."
+  ],
   "50b334d6f70f8d11": "Originalljud",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",

@@ -1,4 +1,16 @@
 {
+  "b671f547b12cee48": "Changer de modèle",
+  "c5848590b4afbff0": "Fournisseur et modèle",
+  "e82b4d7789e788e1": "Choisir un autre modèle",
+  "196699ca0b06dec0": "Changer pour votre prochain message ? Votre brouillon reste ici. L’envoi d’un message peut partager cette conversation avec le fournisseur sélectionné.",
+  "f24fa5a12ce92da1": [["provider"], " a atteint sa limite d’utilisation"],
+  "3e5db39b8d941596": [
+    "Lorsque vous arrêtez l’enregistrement, ",
+    ["environment"],
+    " l’envoie à ",
+    ["provider"],
+    "."
+  ],
   "a737bb5ad047900f": "Ordre des fichiers des pull requests",
   "1cce0e0bdca10b5b": "Réinitialiser l’ordre des fichiers des pull requests",
   "e308b87dd0ba6898": "Motifs de chemins de fichiers",
@@ -21399,7 +21411,7 @@
   "6c09c8eca7fa5da8": "Hôtes d’appareils Simlock (alpha)",
   "f64cfb78d6194173": "bêta alpha simlock callstack simulateur émulateur ios android pool bail passerelle",
   "53893f6abff70b43": "bêta rapide worktree extraction clone apfs copie sur écriture cache macos vitesse",
-  "7980d0b2268783f3": "envoyer microphone audio dictée destination parole voix stt transcription environnement machine consentement confidentialité cloud OpenAI Grok OpenRouter",
+  "f0d3f3ed6ed65127": "envoyer microphone audio dictée destination parole voix stt transcription environnement machine consentement confidentialité cloud OpenAI Grok OpenRouter ElevenLabs Scribe Deepgram Nova AssemblyAI",
   "3645943f4c91d7ff": "micro entrée audio appareil ordre priorité préféré",
   "a2fbf8687257120c": "parole voix clavier raccourci maintenir basculer auto",
   "4313846f0ecda368": "parole voix traduire anglais détection auto",

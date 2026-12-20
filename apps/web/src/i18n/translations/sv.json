@@ -1,4 +1,16 @@
 {
+  "b671f547b12cee48": "Byt modell",
+  "c5848590b4afbff0": "Leverantör och modell",
+  "e82b4d7789e788e1": "Välj en annan modell",
+  "196699ca0b06dec0": "Byta inför nästa meddelande? Utkastet finns kvar här. När du skickar ett meddelande kan konversationen delas med den valda leverantören.",
+  "f24fa5a12ce92da1": [["provider"], " har nått sin användningsgräns"],
+  "3e5db39b8d941596": [
+    "När du slutar spela in skickar ",
+    ["environment"],
+    " inspelningen till ",
+    ["provider"],
+    "."
+  ],
   "a737bb5ad047900f": "Filordning i pull requests",
   "1cce0e0bdca10b5b": "Återställ filordning i pull requests",
   "e308b87dd0ba6898": "Mönster för filsökvägar",
@@ -21169,7 +21181,7 @@
   "6c09c8eca7fa5da8": "Simlock-enhetsvärdar (alfa)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lån gateway",
   "53893f6abff70b43": "beta snabb worktree utcheckning klon apfs copy-on-write cache macos hastighet",
-  "7980d0b2268783f3": "skicka mikrofonljud diktering mål tal röst stt transkribering miljö dator samtycke integritet moln OpenAI Grok OpenRouter",
+  "f0d3f3ed6ed65127": "skicka mikrofonljud diktering mål tal röst stt transkribering miljö dator samtycke integritet moln OpenAI Grok OpenRouter ElevenLabs Scribe Deepgram Nova AssemblyAI",
   "3645943f4c91d7ff": "mikrofon indata ljud enhet ordning prioritet föredragen",
   "a2fbf8687257120c": "tal röst tangentbord snabbtangent håll växla auto",
   "4313846f0ecda368": "tal röst översätt engelska identifiera automatiskt",

@@ -1,4 +1,16 @@
 {
+  "b671f547b12cee48": "Cambiar de modelo",
+  "c5848590b4afbff0": "Proveedor y modelo",
+  "e82b4d7789e788e1": "Elegir otro modelo",
+  "196699ca0b06dec0": "¿Quieres cambiar para tu próximo mensaje? Tu borrador se conserva aquí. Al enviar un mensaje, esta conversación podría compartirse con el proveedor seleccionado.",
+  "f24fa5a12ce92da1": [["provider"], " ha alcanzado su límite de uso"],
+  "3e5db39b8d941596": [
+    "Cuando detengas la grabación, ",
+    ["environment"],
+    " la enviará a ",
+    ["provider"],
+    "."
+  ],
   "a737bb5ad047900f": "Orden de archivos de la solicitud de cambios",
   "1cce0e0bdca10b5b": "Restablecer el orden de archivos de la solicitud de cambios",
   "e308b87dd0ba6898": "Patrones de rutas de archivos",
@@ -21268,7 +21280,7 @@
   "6c09c8eca7fa5da8": "Hosts de dispositivos Simlock (alfa)",
   "f64cfb78d6194173": "beta alfa simlock callstack simulador emulador ios android grupo préstamo gateway",
   "53893f6abff70b43": "beta worktree rápido checkout clonar apfs copy-on-write caché macos velocidad",
-  "7980d0b2268783f3": "enviar audio del micrófono dictado destino voz habla stt transcripción entorno máquina consentimiento privacidad nube OpenAI Grok OpenRouter",
+  "f0d3f3ed6ed65127": "enviar audio del micrófono dictado destino voz habla stt transcripción entorno máquina consentimiento privacidad nube OpenAI Grok OpenRouter ElevenLabs Scribe Deepgram Nova AssemblyAI",
   "3645943f4c91d7ff": "micrófono entrada audio dispositivo orden prioridad preferido",
   "a2fbf8687257120c": "voz habla teclado atajo mantener alternar automático",
   "4313846f0ecda368": "voz habla traducir inglés detectar automáticamente",

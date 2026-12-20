@@ -1,4 +1,16 @@
 {
+  "b671f547b12cee48": "モデルを切り替える",
+  "c5848590b4afbff0": "プロバイダーとモデル",
+  "e82b4d7789e788e1": "別のモデルを選択",
+  "196699ca0b06dec0": "次のメッセージから切り替えますか？下書きはここに残ります。メッセージを送信すると、この会話が選択したプロバイダーと共有される場合があります。",
+  "f24fa5a12ce92da1": [["provider"], " の利用上限に達しました"],
+  "3e5db39b8d941596": [
+    "録音を停止すると、",
+    ["environment"],
+    " が録音を ",
+    ["provider"],
+    " に送信します。"
+  ],
   "a737bb5ad047900f": "プルリクエストのファイル順",
   "1cce0e0bdca10b5b": "プルリクエストのファイル順をリセット",
   "e308b87dd0ba6898": "ファイルパスのパターン",
@@ -20380,7 +20392,7 @@
   "6c09c8eca7fa5da8": "Simlock デバイスホスト (アルファ版)",
   "f64cfb78d6194173": "ベータ アルファ simlock callstack シミュレーター エミュレーター iOS Android プール リース ゲートウェイ simulator",
   "53893f6abff70b43": "ベータ 高速 ワークツリー チェックアウト クローン APFS コピーオンライト キャッシュ macOS 速度 fast worktree",
-  "7980d0b2268783f3": "送信 マイク 音声 音声入力 送信先 発話 STT 文字起こし 環境 マシン 同意 プライバシー クラウド OpenAI Grok OpenRouter dictation",
+  "f0d3f3ed6ed65127": "送信 マイク 音声 音声入力 送信先 発話 STT 文字起こし 環境 マシン 同意 プライバシー クラウド OpenAI Grok OpenRouter dictation ElevenLabs Scribe Deepgram Nova AssemblyAI",
   "3645943f4c91d7ff": "マイク 入力 オーディオ デバイス 順序 優先 優先度 mic",
   "a2fbf8687257120c": "音声 キーボード ホットキー 長押し 切り替え 自動 hotkey",
   "4313846f0ecda368": "音声 翻訳 英語 自動検出 translate",

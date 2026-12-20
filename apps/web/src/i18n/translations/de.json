@@ -1,4 +1,16 @@
 {
+  "b671f547b12cee48": "Modell wechseln",
+  "c5848590b4afbff0": "Anbieter und Modell",
+  "e82b4d7789e788e1": "Anderes Modell auswählen",
+  "196699ca0b06dec0": "Für deine nächste Nachricht wechseln? Dein Entwurf bleibt hier. Beim Senden einer Nachricht wird diese Unterhaltung möglicherweise mit dem ausgewählten Anbieter geteilt.",
+  "f24fa5a12ce92da1": [["provider"], " hat das Nutzungslimit erreicht"],
+  "3e5db39b8d941596": [
+    "Wenn du die Aufnahme beendest, sendet ",
+    ["environment"],
+    " sie an ",
+    ["provider"],
+    "."
+  ],
   "a737bb5ad047900f": "Dateireihenfolge in Pull Requests",
   "1cce0e0bdca10b5b": "Dateireihenfolge in Pull Requests zurücksetzen",
   "e308b87dd0ba6898": "Dateipfadmuster",
@@ -21361,7 +21373,7 @@
   "6c09c8eca7fa5da8": "Simlock-Geräte-Hosts (Alpha)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
   "53893f6abff70b43": "beta schneller worktree checkout klonen apfs copy-on-write cache macos geschwindigkeit",
-  "7980d0b2268783f3": "mikrofon audio senden diktat ziel sprache spracheingabe stt transkription umgebung rechner einwilligung datenschutz cloud OpenAI Grok OpenRouter",
+  "f0d3f3ed6ed65127": "mikrofon audio senden diktat ziel sprache spracheingabe stt transkription umgebung rechner einwilligung datenschutz cloud OpenAI Grok OpenRouter ElevenLabs Scribe Deepgram Nova AssemblyAI",
   "3645943f4c91d7ff": "mikrofon eingabe audio gerät reihenfolge priorität bevorzugt",
   "a2fbf8687257120c": "sprache spracheingabe tastatur hotkey halten umschalten auto",
   "4313846f0ecda368": "sprache spracheingabe übersetzen englisch automatisch erkennen",

@@ -1,4 +1,16 @@
 {
+  "b671f547b12cee48": "Switch model",
+  "c5848590b4afbff0": "Provider and model",
+  "e82b4d7789e788e1": "Choose another model",
+  "196699ca0b06dec0": "Switch for your next message? Your draft stays here. Sending a message may share this conversation with the selected provider.",
+  "f24fa5a12ce92da1": [["provider"], " reached its usage limit"],
+  "3e5db39b8d941596": [
+    "After you stop, ",
+    ["environment"],
+    " sends your recording to ",
+    ["provider"],
+    "."
+  ],
   "a737bb5ad047900f": "Pull request file order",
   "1cce0e0bdca10b5b": "Reset pull request file order",
   "e308b87dd0ba6898": "File path patterns",
@@ -21019,7 +21031,7 @@
   "6c09c8eca7fa5da8": "Simlock device hosts (alpha)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
   "53893f6abff70b43": "beta fast worktree checkout clone apfs copy-on-write cache macos speed",
-  "7980d0b2268783f3": "send microphone audio dictation destination speech voice stt transcription environment machine consent privacy cloud OpenAI Grok OpenRouter",
+  "f0d3f3ed6ed65127": "send microphone audio dictation destination speech voice stt transcription environment machine consent privacy cloud OpenAI Grok OpenRouter ElevenLabs Scribe Deepgram Nova AssemblyAI",
   "3645943f4c91d7ff": "mic input audio device order priority preferred",
   "a2fbf8687257120c": "speech voice keyboard hotkey hold toggle auto",
   "4313846f0ecda368": "speech voice translate english auto detect",

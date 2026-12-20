@@ -1,4 +1,16 @@
 {
+  "b671f547b12cee48": "Zmień model",
+  "c5848590b4afbff0": "Dostawca i model",
+  "e82b4d7789e788e1": "Wybierz inny model",
+  "196699ca0b06dec0": "Zmienić model dla następnej wiadomości? Wersja robocza pozostanie tutaj. Wysłanie wiadomości może spowodować udostępnienie tej rozmowy wybranemu dostawcy.",
+  "f24fa5a12ce92da1": ["Osiągnięto limit użycia u dostawcy ", ["provider"]],
+  "3e5db39b8d941596": [
+    "Po zatrzymaniu nagrywania środowisko ",
+    ["environment"],
+    " wyśle nagranie do ",
+    ["provider"],
+    "."
+  ],
   "a737bb5ad047900f": "Kolejność plików w pull requestach",
   "1cce0e0bdca10b5b": "Resetuj kolejność plików w pull requestach",
   "e308b87dd0ba6898": "Wzorce ścieżek plików",
@@ -22833,7 +22845,7 @@
   "6c09c8eca7fa5da8": "Host urządzeń Simlock (alfa)",
   "f64cfb78d6194173": "beta alfa simlock callstack symulator emulator ios android pula dzierżawa brama",
   "53893f6abff70b43": "beta szybki worktree checkout klon apfs copy-on-write pamięć podręczna macos szybkość",
-  "7980d0b2268783f3": "wyślij mikrofon audio dyktowanie cel mowa głos stt transkrypcja środowisko maszyna zgoda prywatność chmura OpenAI Grok OpenRouter",
+  "f0d3f3ed6ed65127": "wyślij mikrofon audio dyktowanie cel mowa głos stt transkrypcja środowisko maszyna zgoda prywatność chmura OpenAI Grok OpenRouter ElevenLabs Scribe Deepgram Nova AssemblyAI",
   "3645943f4c91d7ff": "mikrofon wejście urządzenie audio kolejność priorytet preferowany",
   "a2fbf8687257120c": "mowa głos klawiatura skrót przytrzymaj przełącz auto",
   "4313846f0ecda368": "mowa głos tłumacz angielski auto wykryj",
