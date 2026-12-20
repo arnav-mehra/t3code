@@ -53,6 +53,25 @@ const diffAtoms = await vi.hoisted(async () => {
     return Atom.family((cursor: string) => Atom.make(AsyncResult.success(pages[cursor]!)));
   });
   return {
+    contextAtom: Atom.family((path: string) =>
+      Atom.make(
+        AsyncResult.success({
+          ...firstPage,
+          patch: [
+            `diff --git a/${path} b/${path}`,
+            `--- a/${path}`,
+            `+++ b/${path}`,
+            "@@ -3,3 +3,3 @@",
+            "-    old",
+            "+    new",
+            ...(path === "doc.py"
+              ? ['     """', "     return item # note"]
+              : ["  */", " const item = 1; // note"]),
+            "",
+          ].join("\n"),
+        }),
+      ),
+    ),
     // An environment query whose refetch returns equal content hands back the previous value
     // itself, so a refresh publishes a new result around the very same page.
     diffAtom: Atom.make(() => AsyncResult.success(firstPage)),
@@ -106,6 +125,8 @@ const {
 } = diffAtoms;
 
 const mocks = vi.hoisted(() => ({
+  context: "",
+  contents: vi.fn(),
   paged: false,
   shortPages: false,
   withTestFile: false,
@@ -125,7 +146,7 @@ function deliverViewedPaths(paths: ReadonlySet<string> | null) {
 
 vi.mock(import("~/state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: (() => vi.fn()) as never,
+  useAtomCommand: (() => mocks.contents) as never,
 }));
 vi.mock(import("./usePullRequestFilesViewed"), async () => {
   const { useSyncExternalStore } = await import("react");
@@ -166,6 +187,7 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
         input: { cursor?: string; commit?: string; cacheRevision?: string };
       }) => {
         mocks.diffCommits.push(input.commit);
+        if (mocks.context) return diffAtoms.contextAtom(mocks.context);
         if (mocks.paged) return pagedDiffAtom(mocks.shortPages)(input.cursor ?? "first");
         if (mocks.onlyTestFiles) return onlyTestFilesDiffAtom;
         if (mocks.whitespaceOnly) return whitespaceOnlyDiffAtom;
@@ -680,4 +702,51 @@ it("prioritizes the first matching path rule and keeps unmatched files in review
   const top = (path: string) => header(path).element().getBoundingClientRect().top;
   expect(top("early-2.generated.ts")).toBeLessThan(top("early-0.ts"));
   expect(top("early-0.ts")).toBeLessThan(top("early-1.test.ts"));
+});
+
+it.each(["doc.py", "doc.ts"])("loads syntax context only after expanding %s", async (path) => {
+  const { tab } = setup({ paged: false });
+  mocks.context = path;
+  const python = path === "doc.py";
+  const contents = (word: string) =>
+    python
+      ? 'def f():\n    """\n    ' + word + '\n    """\n    return item # note\n'
+      : "/**\n * description\n    " + word + "\n */\nconst item = 1; // note\n";
+  mocks.contents.mockReset().mockResolvedValue({
+    _tag: "Success",
+    value: { oldContents: contents("old"), newContents: contents("new") },
+  });
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: true });
+  using _preferences = {
+    [Symbol.dispose]() {
+      mocks.context = "";
+      mocks.contents.mockReset();
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    },
+  };
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[900px]";
+  await using screen = await render(tab(0), { container });
+  const header = screen.getByText(path, { exact: true }).first();
+  await expect.element(header).toBeVisible();
+  expect(mocks.contents).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Expand diff", exact: true }).click();
+  await vi.waitFor(() => expect(mocks.contents).toHaveBeenCalledTimes(1));
+  const root = header.element().getRootNode() as ShadowRoot;
+  await vi.waitFor(() => {
+    const spans = Array.from(root.querySelectorAll<HTMLElement>("[data-line] span")).filter(
+      (span) => span.style.color,
+    );
+    const keyword = spans.find((span) => span.textContent.trim() === (python ? "return" : "const"));
+    const comment = spans.find(
+      (span) => span.textContent.trim() === (python ? "# note" : "// note"),
+    );
+    expect(keyword?.style.color).toBeTruthy();
+    expect(comment?.style.color).toBeTruthy();
+    if (!python)
+      expect(spans.find((span) => span.textContent.trim() === "new")?.style.color).toBe(
+        comment?.style.color,
+      );
+    expect(keyword?.style.color).not.toBe(comment?.style.color);
+  });
 });

@@ -15,6 +15,7 @@ import {
 } from "@t3tools/shared/pullRequestAnchor";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { textDirection } from "~/textDirection";
+import { FileDiff } from "@pierre/diffs";
 import type {
   CodeViewItem,
   DiffLineAnnotation,
@@ -218,6 +219,58 @@ const REPLACE_FILE_COUNTS_CSS = `
 }`;
 
 const NO_SLICES: ReadonlyArray<DiffSlice> = [];
+
+// Pierre tokenizes each partial hunk independently. A hunk starting inside a
+// comment or string needs the same full-file context as expanding hidden lines.
+// Limit speculative reads and discard queued work when a virtual row is recycled.
+const attemptedContext = new WeakMap<object, FileDiffMetadata>();
+const contextQueue = new Map<HTMLElement, () => Promise<void>>();
+let contextReads = 0;
+function drainContextQueue() {
+  while (contextReads < 2 && contextQueue.size) {
+    const entry = contextQueue.entries().next().value;
+    if (!entry) return;
+    const [container, load] = entry;
+    contextQueue.delete(container);
+    contextReads++;
+    void load().finally(() => {
+      contextReads--;
+      drainContextQueue();
+    });
+  }
+}
+
+function scheduleSyntaxContext(container: HTMLElement, instance: object, skip: boolean) {
+  contextQueue.delete(container);
+  if (skip || !(instance instanceof FileDiff) || instance.options.collapsed) return;
+  const file = instance.fileDiff;
+  if (
+    !file?.isPartial ||
+    attemptedContext.get(instance) === file ||
+    (file.type !== "change" && file.type !== "rename-changed") ||
+    !file.hunks.some((hunk) => hunk.additionStart > 1 || hunk.deletionStart > 1)
+  )
+    return;
+  contextQueue.set(container, async () => {
+    if (
+      !container.isConnected ||
+      instance.fileDiff !== file ||
+      instance.options.collapsed ||
+      !file.isPartial ||
+      attemptedContext.get(instance) === file
+    )
+      return;
+    attemptedContext.set(instance, file);
+    // This public method loads and highlights both sides without opening an
+    // editor or expanding any rows. Manual expansion can retry a failed read.
+    try {
+      await instance.prepareForEditing();
+    } catch {
+      // Keep the partial patch when contents are unavailable or the row unmounted.
+    }
+  });
+  queueMicrotask(drainContextQueue);
+}
 
 // Query results outlive the panel's slices, so their parses survive closing and reopening
 // without retaining anything beyond the query cache's lifetime.
@@ -1337,7 +1390,12 @@ function PullRequestCodeTab({
       range: SelectedLineRange | null,
       context: { item: CodeViewItem<ReviewAnnotationGroup> },
     ) => beginComment(range, context, true),
-    onPostRender: (fileContainer: HTMLElement, instance: object) => {
+    onPostRender: (fileContainer: HTMLElement, instance: object, phase: string) => {
+      scheduleSyntaxContext(
+        fileContainer,
+        instance,
+        phase === "unmount" || ("fileDiff" in instance && cutFiles.has(instance.fileDiff)),
+      );
       codeViewScroll.flush();
       codeViewReveal.flush();
       // Containers are reused across files, so the flag is set or cleared on every render.
