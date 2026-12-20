@@ -247,6 +247,12 @@ it("keeps a merge and a review on the head the reader was shown until they load 
   await vi.waitFor(() => expect(sent("verdict")).toEqual(["shown-head"]));
   expect(sent("action")).toEqual(["shown-head"]);
 
+  command.mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail(new Error("offline")) });
+  await screen.getByRole("button", { name: "Load new commits" }).click();
+  await expect.element(screen.getByText(/still applies to shown-h/)).toBeVisible();
+  await merge();
+  expect(sent("action")).toEqual(["shown-head", "shown-head"]);
+  command.mockClear();
   // The pin moves once the reload has been asked of the host, not at the click.
   const reload = Promise.withResolvers<{ _tag: "Success"; value: undefined }>();
   command.mockImplementation((call) =>
@@ -256,13 +262,11 @@ it("keeps a merge and a review on the head the reader was shown until they load 
   );
   await screen.getByRole("button", { name: "Load new commits" }).click();
   await merge();
-  await vi.waitFor(() => expect(sent("action")).toEqual(["shown-head", "shown-head"]));
+  await vi.waitFor(() => expect(sent("action")).toEqual(["shown-head"]));
   reload.resolve({ _tag: "Success", value: undefined });
   await expect.element(screen.getByText(/still applies to/)).not.toBeInTheDocument();
   await merge();
-  await vi.waitFor(() =>
-    expect(sent("action")).toEqual(["shown-head", "shown-head", "pushed-head"]),
-  );
+  await vi.waitFor(() => expect(sent("action")).toEqual(["shown-head", "pushed-head"]));
 });
 
 it("stops a detail-panel checkout handoff when its loading toast is dismissed", async () => {

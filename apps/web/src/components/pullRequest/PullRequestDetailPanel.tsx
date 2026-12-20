@@ -316,6 +316,7 @@ const UPDATE_BRANCH_REBASE_FAILURE_HINT = msg(
 
 const TABS: ReadonlyArray<{ value: PullRequestDetailTab; label: string | Msg }> = [
   { value: "summary", label: msg({ context: "pull request tab" })`Summary` },
+  { value: "comments", label: msg("Comments") },
   { value: "guide", label: msg({ context: "pull request tab" })`Guide` },
   { value: "timeline", label: msg({ context: "pull request tab" })`Timeline` },
   { value: "code", label: msg({ context: "pull request tab" })`Code` },
@@ -651,6 +652,9 @@ export function PullRequestDetailPanel({
   const [scrollerRefs] = useState(() => ({
     summary: (node: HTMLElement | null) => {
       scrollerByTab.current.summary = node;
+    },
+    comments: (node: HTMLElement | null) => {
+      scrollerByTab.current.comments = node;
     },
     timeline: (node: HTMLElement | null) => {
       scrollerByTab.current.timeline = node;
@@ -2243,9 +2247,9 @@ export function PullRequestDetailPanel({
                   disabled={isInvalidating}
                   onClick={() => {
                     // The pin moves once the host read that reloads the diff has been asked for.
-                    void refetchFromHost().then(() =>
-                      setSeenHead({ key: seenHeadKey, sha: unseenHeadSha }),
-                    );
+                    void refetchFromHost().then((invalidated) => {
+                      if (invalidated) setSeenHead({ key: seenHeadKey, sha: unseenHeadSha });
+                    });
                   }}
                 >
                   {gt`Load new commits`}
@@ -2466,30 +2470,33 @@ export function PullRequestDetailPanel({
                 />
               </Suspense>
             ) : null}
-            {mountedTabs.has("summary") ? (
-              <div className={cn("absolute inset-0", tab !== "summary" && "invisible")}>
-                <PullRequestSummaryTab
-                  scrollerRef={scrollerRefs.summary}
-                  revealUrl={tab === "summary" ? revealUrl : undefined}
-                  onRevealSettled={settleRevealStable}
-                  environmentId={environmentId}
-                  threadRef={threadRef}
-                  reference={reference}
-                  detail={detail}
-                  observedAt={observedAt}
-                  activityPending={activityPending}
-                  checksStale={checksStale}
-                  activityError={activityError}
-                  pendingFinding={handoff}
-                  fixFindingLabel={handoffLabels.fixFinding}
-                  fixCheckLabel={handoffLabels.fixCheck}
-                  {...(canFixFindings ? { onFixFinding: startFixFindingStable } : {})}
-                  {...(attachTarget === null ? {} : { onAddToChat: addCommentToChatStable })}
-                  onRefresh={refreshDetail}
-                  onRefreshChecks={refreshFromHostStable}
-                />
-              </div>
-            ) : null}
+            {(["summary", "comments"] as const).map((view) =>
+              mountedTabs.has(view) ? (
+                <div key={view} className={cn("absolute inset-0", tab !== view && "invisible")}>
+                  <PullRequestSummaryTab
+                    view={view}
+                    scrollerRef={scrollerRefs[view]}
+                    revealUrl={view === "summary" && tab === view ? revealUrl : undefined}
+                    onRevealSettled={settleRevealStable}
+                    environmentId={environmentId}
+                    threadRef={threadRef}
+                    reference={reference}
+                    detail={detail}
+                    observedAt={observedAt}
+                    activityPending={activityPending}
+                    checksStale={checksStale}
+                    activityError={activityError}
+                    pendingFinding={handoff}
+                    fixFindingLabel={handoffLabels.fixFinding}
+                    fixCheckLabel={handoffLabels.fixCheck}
+                    {...(canFixFindings ? { onFixFinding: startFixFindingStable } : {})}
+                    {...(attachTarget === null ? {} : { onAddToChat: addCommentToChatStable })}
+                    onRefresh={refreshDetail}
+                    onRefreshChecks={refreshFromHostStable}
+                  />
+                </div>
+              ) : null,
+            )}
             {mountedTabs.has("guide") ? (
               <div
                 className={cn("absolute inset-0", tab !== "guide" && "invisible")}

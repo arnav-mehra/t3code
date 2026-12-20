@@ -13,6 +13,7 @@ import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
 const diffAtoms = await vi.hoisted(async () => {
+  const { Cause } = await import("effect");
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const filePatch = (path: string, addition = "after()") =>
     [
@@ -53,6 +54,7 @@ const diffAtoms = await vi.hoisted(async () => {
     return Atom.family((cursor: string) => Atom.make(AsyncResult.success(pages[cursor]!)));
   });
   return {
+    failed: Atom.make(AsyncResult.failure(Cause.fail(new Error("comparison unavailable")))),
     contextAtom: Atom.family((path: string) =>
       Atom.make(
         AsyncResult.success({
@@ -103,7 +105,9 @@ const diffAtoms = await vi.hoisted(async () => {
       Atom.make(() =>
         AsyncResult.success({
           patch:
-            filePatch("early-0.ts") +
+            (mocks.hydrate
+              ? filePatch("early-0.ts").replace("@@ -1,6 +1,6 @@", "@@ -3,6 +3,6 @@")
+              : filePatch("early-0.ts")) +
             filePatch("early-1.test.ts", "testOnly()") +
             filePatch("early-2.generated.ts") +
             (mocks.refreshed ? filePatch("early-3.ts") : ""),
@@ -125,6 +129,7 @@ const {
 } = diffAtoms;
 
 const mocks = vi.hoisted(() => ({
+  hydrate: false,
   context: "",
   contents: vi.fn(),
   paged: false,
@@ -187,12 +192,15 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
         input: { cursor?: string; commit?: string; cacheRevision?: string };
       }) => {
         mocks.diffCommits.push(input.commit);
+        if (input.cacheRevision === "failed") return diffAtoms.failed;
         if (mocks.context) return diffAtoms.contextAtom(mocks.context);
         if (mocks.paged) return pagedDiffAtom(mocks.shortPages)(input.cursor ?? "first");
         if (mocks.onlyTestFiles) return onlyTestFilesDiffAtom;
         if (mocks.whitespaceOnly) return whitespaceOnlyDiffAtom;
         if (mocks.withLeadingSpaceFile) return leadingSpaceDiffAtom;
-        return mocks.withTestFile ? testFileDiffAtom(input.cacheRevision ?? "") : diffAtom;
+        return mocks.withTestFile
+          ? testFileDiffAtom(mocks.hydrate ? "hydrated" : (input.cacheRevision ?? ""))
+          : diffAtom;
       }) as never,
     },
   };
@@ -305,7 +313,7 @@ const tabIn =
     />
   );
 
-it("skips unchanged polls but updates when only the base of a comparison changes", async () => {
+it("skips unchanged polls, hides a failed comparison and recovers on a new base", async () => {
   const { environmentId } = setup({ paged: false });
   mocks.withTestFile = true;
   const code = (pollToken: number, diffRevision: string) => (
@@ -328,7 +336,10 @@ it("skips unchanged polls but updates when only the base of a comparison changes
   mocks.refreshed = true;
   await screen.rerender(code(1, "base:head"));
   await expect.element(screen.getByText("3 files", { exact: true })).toBeVisible();
-  await screen.rerender(code(1, "new-base:head"));
+  await screen.rerender(code(2, "failed"));
+  await expect.element(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect.element(screen.getByText("early-0.ts", { exact: true })).not.toBeInTheDocument();
+  await screen.rerender(code(2, "new-base:head"));
   await expect.element(screen.getByText("4 files", { exact: true })).toBeVisible();
 });
 
@@ -424,51 +435,77 @@ it("scrolls to a file asked for as the tab opens", async () => {
 });
 
 // regression: #42199 an agent's push re-keyed every file and dropped the comment being typed
-it("keeps an unfinished inline comment when a background refresh changes another file", async () => {
-  const { environmentId } = setup({ paged: false });
-  mocks.withTestFile = true;
-  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
-  using _preferences = {
-    [Symbol.dispose]() {
-      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-    },
-  };
-  const reviewable = {
-    ...detail,
-    capabilities: {
-      ...detail.capabilities,
-      review: { ...detail.capabilities.review, inlineComment: true },
-    },
-    viewerPermissions: { ...detail.viewerPermissions, comment: true },
-  };
-  const reviewTab = (backgroundRefreshToken: number) => (
-    <PullRequestCodeTab
-      scrollerRef={() => {}}
-      environmentId={environmentId}
-      reference={reviewable}
-      detail={reviewable}
-      selectedCommitOid={null}
-      onSelectedCommitChange={() => {}}
-      onRefresh={() => {}}
-      backgroundRefreshToken={backgroundRefreshToken}
-    />
-  );
-  const container = document.createElement("div");
-  container.className = "flex h-[700px] w-[900px]";
-  await using screen = await render(reviewTab(0), { container });
-  const header = screen.getByText("early-0.ts", { exact: true }).first();
-  await expect.element(header).toBeVisible();
-  const root = header.element().getRootNode() as ShadowRoot;
-  await userEvent.click(root.querySelector<HTMLElement>('[data-column-number="1"]')!);
-  const input = () => screen.getByRole("textbox", { name: "Comment on lines early-0.ts:1" });
-  await input().fill("Unsent review note");
+it.each([false, true])(
+  "keeps an unfinished inline comment when another file changes (full context %s)",
+  async (hydrate) => {
+    const { environmentId } = setup({ paged: false });
+    mocks.withTestFile = true;
+    mocks.hydrate = hydrate;
+    const contents = (word: string) =>
+      [
+        "// first",
+        "// second",
+        word + "()",
+        "one()",
+        "two()",
+        "three()",
+        "four()",
+        "five()",
+        "",
+      ].join("\n");
+    mocks.contents.mockReset().mockResolvedValue({
+      _tag: "Success",
+      value: { oldContents: contents("before"), newContents: contents("after") },
+    });
 
-  mocks.refreshed = true;
-  await screen.rerender(reviewTab(1));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
+    using _preferences = {
+      [Symbol.dispose]() {
+        mocks.hydrate = false;
+        mocks.contents.mockReset();
+        __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+      },
+    };
+    const reviewable = {
+      ...detail,
+      capabilities: {
+        ...detail.capabilities,
+        review: { ...detail.capabilities.review, inlineComment: true },
+      },
+      viewerPermissions: { ...detail.viewerPermissions, comment: true },
+    };
+    const reviewTab = (backgroundRefreshToken: number) => (
+      <PullRequestCodeTab
+        scrollerRef={() => {}}
+        environmentId={environmentId}
+        reference={reviewable}
+        detail={reviewable}
+        selectedCommitOid={null}
+        onSelectedCommitChange={() => {}}
+        onRefresh={() => {}}
+        backgroundRefreshToken={backgroundRefreshToken}
+      />
+    );
+    const container = document.createElement("div");
+    container.className = "flex h-[700px] w-[900px]";
+    await using screen = await render(reviewTab(0), { container });
+    const header = screen.getByText("early-0.ts", { exact: true }).first();
+    await expect.element(header).toBeVisible();
+    const root = header.element().getRootNode() as ShadowRoot;
+    const line = hydrate ? 3 : 1;
+    if (hydrate) await vi.waitFor(() => expect(mocks.contents).toHaveBeenCalledTimes(1));
+    await userEvent.click(root.querySelector<HTMLElement>(`[data-column-number="${line}"]`)!);
+    const input = () =>
+      screen.getByRole("textbox", { name: `Comment on lines early-0.ts:${line}` });
+    await input().fill("Unsent review note");
 
-  await expect.element(screen.getByText("4 files", { exact: true })).toBeVisible();
-  await expect.element(input()).toHaveValue("Unsent review note");
-});
+    mocks.refreshed = true;
+    await screen.rerender(reviewTab(1));
+
+    await expect.element(screen.getByText("4 files", { exact: true })).toBeVisible();
+    await expect.element(input()).toHaveValue("Unsent review note");
+  },
+);
 
 // An agent's push re-keys every file, which remounts the conversations drawn on their lines.
 it("keeps an unsent reply to a review conversation when a background refresh changes the diff", async () => {

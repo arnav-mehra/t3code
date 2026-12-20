@@ -122,8 +122,14 @@ const detail: PullRequestDetailView = {
 
 // The comment filter persists to localStorage, so tests that touch it start and end empty.
 
-const tab = (value = detail, revealUrl?: string, activityPending = false) => (
+const tab = (
+  value = detail,
+  revealUrl?: string,
+  activityPending = false,
+  view: "summary" | "comments" = "summary",
+) => (
   <PullRequestSummaryTab
+    view={view}
     scrollerRef={() => {}}
     revealUrl={revealUrl}
     environmentId={EnvironmentId.make("environment")}
@@ -137,8 +143,8 @@ const tab = (value = detail, revealUrl?: string, activityPending = false) => (
   />
 );
 
-async function render(value = detail) {
-  const screen = await renderUi(tab(value));
+async function render(value = detail, view: "summary" | "comments" = "summary") {
+  const screen = await renderUi(tab(value, undefined, false, view));
   const { container } = screen;
   const heading = (title: string) => {
     const section = container.querySelector(`section[aria-label="${title}"]`);
@@ -238,14 +244,16 @@ it("applies section defaults each time the same pull request opens", async () =>
     await using screen = await render();
     expect(screen.expanded("Description")).toBe("true");
     expect(screen.expanded("Checks")).toBe("false");
-    expect(screen.expanded("Comments (0)")).toBe("true");
+    await using comments = await render(detail, "comments");
+    expect(comments.expanded("Comments (0)")).toBe("true");
   }
   state.sections = { description: false, checks: true, comments: false };
   {
     await using screen = await render();
     expect(screen.expanded("Description")).toBe("false");
     expect(screen.expanded("Checks")).toBe("true");
-    expect(screen.expanded("Comments (0)")).toBe("false");
+    await using comments = await render(detail, "comments");
+    expect(comments.expanded("Comments (0)")).toBe("false");
     await screen.click("Checks");
     expect(screen.expanded("Checks")).toBe("false");
   }
@@ -256,10 +264,12 @@ it("applies section defaults each time the same pull request opens", async () =>
 it("shows placeholders, not zero reviewers and comments, until activity loads", async () => {
   setup();
   await using screen = await renderUi(tab(detail, undefined, true));
-  expect(screen.container.innerText).toContain("Comments (…)");
+  await using comments = await renderUi(tab(detail, undefined, true, "comments"));
+  expect(comments.container.innerText).toContain("Comments (…)");
   expect(screen.container.innerText).not.toContain("None");
 
   await screen.rerender(tab(detail));
-  expect(screen.container.innerText).toContain("Comments (0)");
+  await comments.rerender(tab(detail, undefined, false, "comments"));
+  expect(comments.container.innerText).toContain("Comments (0)");
   expect(screen.container.innerText).toContain("None");
 });

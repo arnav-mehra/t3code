@@ -276,6 +276,13 @@ function scheduleSyntaxContext(container: HTMLElement, instance: object, skip: b
 // without retaining anything beyond the query cache's lifetime.
 const sliceParses = new WeakMap<PullRequestDiffResult, Map<string, RenderablePatch | null>>();
 
+// Pierre replaces the viewer's line arrays when syntax context loads. Compare
+// drafts against the original patch, which is stable across hydration and polls.
+const originalFiles = new WeakMap<FileDiffMetadata, FileDiffMetadata>();
+function draftVersion(file: FileDiffMetadata) {
+  return buildFileDiffContentVersion(originalFiles.get(file) ?? file);
+}
+
 function parseSlice(slice: DiffSlice, cacheKey: string, ignoreWhitespace: boolean) {
   let parses = sliceParses.get(slice.source);
   if (parses === undefined) {
@@ -290,6 +297,11 @@ function parseSlice(slice: DiffSlice, cacheKey: string, ignoreWhitespace: boolea
     // Cached parses keep a raw patch's reason in English; the view resolves it in the UI language.
     mSource,
   );
+  if (parsed?.kind === "files") {
+    parsed.files.forEach((file, index) =>
+      originalFiles.set(file, parsed.sourceFiles[index] ?? file),
+    );
+  }
   parses.set(cacheKey, parsed);
   return parsed;
 }
@@ -634,18 +646,16 @@ function PullRequestCodeTab({
     setSliceState({ key: scopeKey, cursor: null, slices: NO_SLICES });
   }
 
-  const loadedSlices = sliceState.key === scopeKey ? sliceState.slices : NO_SLICES;
-  // Keep the previous patch on screen while the new comparison loads, but never
-  // send its pagination cursor or reuse a persisted page from another revision.
+  // Old line numbers cannot be used to comment on a new comparison.
   const revision = commit ?? diffRevision;
+  const currentComparison =
+    sliceState.key === scopeKey && (sliceState.revision ?? null) === revision;
+  const loadedSlices = currentComparison ? sliceState.slices : NO_SLICES;
   const firstPageInput = {
     ...reference,
     ...(commit !== null ? { commit } : diffRevision ? { cacheRevision: diffRevision } : {}),
   };
-  const cursor =
-    sliceState.key === scopeKey && (sliceState.revision ?? null) === revision
-      ? sliceState.cursor
-      : null;
+  const cursor = currentComparison ? sliceState.cursor : null;
   const diffQuery = useEnvironmentQuery(
     pullRequestEnvironment.diff({
       environmentId,
@@ -931,7 +941,7 @@ function PullRequestCodeTab({
       ? undefined
       : loadedFiles.find((file) => buildFileDiffIdentityKey(file) === draft.identityKey);
   const draftFileKey =
-    draftFile !== undefined && buildFileDiffContentVersion(draftFile) === draft?.fileVersion
+    draftFile !== undefined && draftVersion(draftFile) === draft?.fileVersion
       ? buildFileDiffRenderKey(draftFile)
       : null;
   if (draft !== null && draftFileKey === null) {
@@ -1267,7 +1277,7 @@ function PullRequestCodeTab({
     }
     setDraft({
       identityKey: buildFileDiffIdentityKey(file),
-      fileVersion: buildFileDiffContentVersion(file),
+      fileVersion: draftVersion(file),
       path,
       oldPath: previousPath === path ? null : previousPath,
       ...anchor,
@@ -2095,7 +2105,7 @@ function PullRequestCodeTab({
     return withToolbar(diffLoading);
   }
 
-  if (diffQuery.error && loadedSlices.length === 0) {
+  if (diffQuery.error && (cursor === null || loadedSlices.length === 0)) {
     return withToolbar(
       <PullRequestDiffUnavailableState
         error={diffQuery.error}
