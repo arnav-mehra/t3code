@@ -235,6 +235,8 @@ import {
   type SidebarSection,
 } from "./Sidebar.logic";
 import {
+  carriedGroupRows,
+  commitSidebarDrop,
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
@@ -876,7 +878,7 @@ function isOptimisticDropReleased(input: {
   ) {
     return true;
   }
-  // The group write goes last, so the drop holds its place until that write lands.
+  // Keep the projected membership until the server confirms the move.
   // With thread groups off the shells list no group, so the write could never show here.
   if (
     optimisticDrop.group &&
@@ -1524,7 +1526,7 @@ export default function Sidebar({
   });
 
   const setThreadGroups = useSetThreadGroups();
-  const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
+  const { outlines, groupOutlines, expandGroup, toggleGroup, orderedThreadKeys } =
     useSidebarOutlines({
       sections: [
         ["pinned", pinnedThreads],
@@ -2493,14 +2495,7 @@ export default function Sidebar({
     let carried = null;
     if (heading && viewport) {
       const members = new Set(groupOutlines.get(activeKey)!.members.map(threadShellKey));
-      let last: Element = heading;
-      for (
-        let row = heading.nextElementSibling;
-        row instanceof HTMLElement && members.has(row.dataset.threadItem ?? "");
-        row = row.nextElementSibling
-      ) {
-        last = row;
-      }
+      const last = carriedGroupRows(heading, members).at(-1) ?? heading;
       carried = {
         height: last.getBoundingClientRect().bottom - heading.getBoundingClientRect().bottom,
         contentHeight: viewport.scrollHeight,
@@ -2806,7 +2801,7 @@ export default function Sidebar({
     )
       return null;
     const from = thread.group?.id ?? null;
-    const to = target.group === null ? null : groupOutlinesByGroup.get(target.group)?.group;
+    const to = target.group === null ? null : draftGroups.get(target.group)?.group;
     // A thread that comes back from Snoozed or Settled keeps its group wherever it lands.
     const group =
       to === undefined ||
@@ -2923,86 +2918,125 @@ export default function Sidebar({
         }
         return false;
       };
-      switch (plan.kind) {
-        case "settle": {
-          settlingThreadKeysRef.current.add(activeKey);
-          const navigateAfterSettle = planForwardNavigation(activeKey);
-          if (navigateAfterSettle) departRouteThread(activeKey);
-          const settled = await run(settleThread(threadRef), gt`Failed to settle thread`).finally(
-            () => settlingThreadKeysRef.current.delete(activeKey),
-          );
-          if (
-            settled &&
-            shouldNavigateAfterThreadPark({
-              threadKey: activeKey,
-              currentThreadKey: readRouteThreadKey(router),
-              action: "settle",
-              now: new Date().toISOString(),
-              thread: readThreadShell(threadRef),
-            })
-          )
-            navigateAfterSettle?.();
-          else stayOnRouteThread(activeKey);
-          return;
-        }
-        case "move-active":
-          if (plan.unpin && !(await run(unpinThread(threadRef), gt`Failed to unpin thread`)))
-            return;
-          if (
-            plan.unsettle &&
-            !(await run(unsettleThread(threadRef), gt`Failed to un-settle thread`))
-          )
-            return;
-          if (plan.unsnooze && !(await run(unsnoozeThread(threadRef), gt`Failed to wake thread`)))
-            return;
-          break;
-        case "pin":
-          if (
-            !(await run(
-              pinThread(threadRef, plan.orderKey === undefined ? {} : { orderKey: plan.orderKey }),
-              gt`Failed to pin thread`,
-            ))
-          )
-            return;
-          break;
-        case "reorder-pinned":
-        case "none":
-          break;
-      }
-      const keyWrites =
-        plan.kind === "pin" ? plan.extraAssignments : plan.kind === "none" ? [] : plan.assignments;
-      for (const assignment of keyWrites) {
-        const thread = threadByKey.get(assignment.id);
-        if (thread === undefined) continue;
-        const ref = scopeThreadRef(thread.environmentId, thread.id);
-        if (
-          !(await run(
-            plan.kind === "move-active"
-              ? reorderActiveThread(ref, assignment.orderKey)
-              : // An unpinned member of a pinned group has no key to reorder. The key pins it.
-                thread.pinnedAt == null
-                ? pinThread(ref, { orderKey: assignment.orderKey })
-                : reorderPinnedThread(ref, assignment.orderKey),
-            plan.kind === "move-active"
-              ? gt`Failed to reorder active threads`
-              : gt`Failed to reorder pinned threads`,
-          ))
-        )
-          return;
-      }
-      if (group) {
-        await run(
+      const changeGroup = (to: ThreadGroup | null, expectedGroup: ThreadGroup | null) =>
+        run(
           setThreadGroup({
             environmentId: activeThread.environmentId,
-            input: {
-              threadId: activeThread.id,
-              group: group.to,
-              expectedGroup: activeThread.group ?? null,
-            },
+            input: { threadId: activeThread.id, group: to, expectedGroup },
           }),
           gt`Failed to update the thread group`,
         );
-      }
+      await commitSidebarDrop({
+        original: activeThread.group ?? null,
+        destination: group?.to,
+        changeGroup,
+        expandGroup,
+        applyOrder: async (undo) => {
+          switch (plan.kind) {
+            case "settle": {
+              settlingThreadKeysRef.current.add(activeKey);
+              const navigateAfterSettle = planForwardNavigation(activeKey);
+              if (navigateAfterSettle) departRouteThread(activeKey);
+              const settled = await run(
+                settleThread(threadRef),
+                gt`Failed to settle thread`,
+              ).finally(() => settlingThreadKeysRef.current.delete(activeKey));
+              if (
+                settled &&
+                shouldNavigateAfterThreadPark({
+                  threadKey: activeKey,
+                  currentThreadKey: readRouteThreadKey(router),
+                  action: "settle",
+                  now: new Date().toISOString(),
+                  thread: readThreadShell(threadRef),
+                })
+              )
+                navigateAfterSettle?.();
+              else stayOnRouteThread(activeKey);
+              return settled;
+            }
+            case "move-active":
+              if (plan.unpin) {
+                if (!(await run(unpinThread(threadRef), gt`Failed to unpin thread`))) return false;
+                const oldKey = activeThread.pinOrderKey;
+                undo.push(() =>
+                  run(
+                    pinThread(threadRef, oldKey ? { orderKey: oldKey } : {}),
+                    gt`Failed to pin thread`,
+                  ),
+                );
+              }
+              if (
+                plan.unsettle &&
+                !(await run(unsettleThread(threadRef), gt`Failed to un-settle thread`))
+              )
+                return false;
+              if (
+                plan.unsnooze &&
+                !(await run(unsnoozeThread(threadRef), gt`Failed to wake thread`))
+              )
+                return false;
+              break;
+            case "pin":
+              if (
+                !(await run(
+                  pinThread(
+                    threadRef,
+                    plan.orderKey === undefined ? {} : { orderKey: plan.orderKey },
+                  ),
+                  gt`Failed to pin thread`,
+                ))
+              )
+                return false;
+              undo.push(() => run(unpinThread(threadRef), gt`Failed to unpin thread`));
+              break;
+            case "reorder-pinned":
+            case "none":
+              break;
+          }
+          const keyWrites =
+            plan.kind === "pin"
+              ? plan.extraAssignments
+              : plan.kind === "none"
+                ? []
+                : plan.assignments;
+          for (const assignment of keyWrites) {
+            const thread = threadByKey.get(assignment.id);
+            if (thread === undefined) return false;
+            const ref = scopeThreadRef(thread.environmentId, thread.id);
+            if (
+              !(await run(
+                plan.kind === "move-active"
+                  ? reorderActiveThread(ref, assignment.orderKey)
+                  : // An unpinned member of a pinned group has no key to reorder. The key pins it.
+                    thread.pinnedAt == null
+                    ? pinThread(ref, { orderKey: assignment.orderKey })
+                    : reorderPinnedThread(ref, assignment.orderKey),
+                plan.kind === "move-active"
+                  ? gt`Failed to reorder active threads`
+                  : gt`Failed to reorder pinned threads`,
+              ))
+            )
+              return false;
+            if (!group) continue;
+            const active = plan.kind === "move-active";
+            const oldKey = active ? activeKeysById.get(assignment.id) : thread.pinOrderKey;
+            undo.push(async () => {
+              const current = readThreadShell(ref);
+              const key = active ? current?.activeOrderKey : current?.pinOrderKey;
+              if (key !== assignment.orderKey) return true;
+              if (!active && thread.pinnedAt == null)
+                return run(unpinThread(ref), gt`Failed to unpin thread`);
+              if (!oldKey) return true;
+              return active
+                ? run(reorderActiveThread(ref, oldKey), gt`Failed to reorder active threads`)
+                : run(reorderPinnedThread(ref, oldKey), gt`Failed to reorder pinned threads`);
+            });
+          }
+
+          return true;
+        },
+      });
     })();
   };
   const performSnooze = async (
@@ -4357,8 +4391,7 @@ export default function Sidebar({
                               (item.section === "active" || item.section === "pinned")
                                 ? () => {
                                     dropDraft(draggedDraft, outline.group);
-                                    if (outline.collapsed)
-                                      toggleGroup(outline.section, outline.group.id);
+                                    if (outline.collapsed) expandGroup(outline.group.id);
                                   }
                                 : undefined
                             }

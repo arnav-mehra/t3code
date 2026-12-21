@@ -1,3 +1,4 @@
+import { carriedGroupRows } from "../Sidebar.drag";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -229,10 +230,10 @@ export function useSidebarOutlines(input: {
     outlines,
     /** By heading row id. */
     groupOutlines: new Map([...outlines.values()].map((outline) => [outline.id, outline])),
-    /** By group id. A group with rows in two sections has two outlines; either names it. */
-    groupOutlinesByGroup: new Map(
-      [...outlines.values()].map((outline) => [outline.group.id, outline]),
-    ),
+    expandGroup: (groupId: string) => {
+      // Active and Pinned share this key. A delayed acknowledgement must never close an open group.
+      setStored((ids) => (ids.includes(groupId) ? ids.filter((id) => id !== groupId) : ids));
+    },
     toggleGroup,
     // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
     orderedThreadKeys: threadKeys.filter(
@@ -336,14 +337,14 @@ export function SidebarThreadGroup(props: {
     const keys = new Set(
       members.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id))),
     );
-    for (
-      let row = node.current?.nextElementSibling;
-      row instanceof HTMLElement && keys.has(row.dataset.threadItem ?? "");
-      row = row.nextElementSibling
-    ) {
-      if (offset === null) row.style.removeProperty(SIDEBAR_GROUP_DRAG_OFFSET);
-      else row.style.setProperty(SIDEBAR_GROUP_DRAG_OFFSET, `${offset}px`);
+    if (offset === null) return;
+    const rows = carriedGroupRows(node.current, keys);
+    for (const row of rows) {
+      row.style.setProperty(SIDEBAR_GROUP_DRAG_OFFSET, `${offset}px`);
     }
+    return () => {
+      for (const row of rows) row.style.removeProperty(SIDEBAR_GROUP_DRAG_OFFSET);
+    };
   }, [members, node, offset]);
   const projectItems = destinations.map(({ projectRef, projectLabel, environmentLabel }) => (
     <MenuItem

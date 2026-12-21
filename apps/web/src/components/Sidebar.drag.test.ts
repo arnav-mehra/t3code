@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { type CollisionDetection } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
 import {
+  commitSidebarDrop,
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
@@ -595,5 +596,35 @@ describe("carried group rows", () => {
   it("lets a group whose members already run past the fold follow the pointer", () => {
     expect(apply(40, 0).y).toBe(40);
     expect(apply(-40, 0).y).toBe(-40);
+  });
+});
+
+describe("saving sidebar group moves", () => {
+  const original = { id: "a", name: "A" };
+  const destination = { id: "b", name: "B" };
+  it.each([
+    { membership: false, order: true, expected: ["a>b"] },
+    { membership: true, order: false, expected: ["a>b", "order", "undo", "b>a"] },
+    { membership: true, order: true, expected: ["a>b", "order", "expand b"] },
+  ])("membership=$membership order=$order", async ({ membership, order, expected }) => {
+    const events: string[] = [];
+    await commitSidebarDrop({
+      original,
+      destination,
+      changeGroup: async (to, from) => {
+        events.push(`${from?.id}>${to?.id}`);
+        return membership;
+      },
+      applyOrder: async (undo) => {
+        events.push("order");
+        undo.push(async () => {
+          events.push("undo");
+          return true;
+        });
+        return order;
+      },
+      expandGroup: (id) => events.push("expand " + id),
+    });
+    expect(events).toEqual(expected);
   });
 });

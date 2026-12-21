@@ -1,3 +1,4 @@
+import type { ThreadGroup } from "@t3tools/contracts";
 import { closestCenter, type CollisionDetection, type Modifier } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
 import {
@@ -410,4 +411,47 @@ export function createSidebarSortingStrategy(input: {
     }
     return transforms[args.index] ?? stationary;
   };
+}
+
+// Drafts have no sortable id. Include them in both the drag transform and the scroll limit.
+export function carriedGroupRows(heading: Element | null, keys: ReadonlySet<string>) {
+  const rows: HTMLElement[] = [];
+  for (
+    let row = heading?.nextElementSibling;
+    row instanceof HTMLElement;
+    row = row.nextElementSibling
+  ) {
+    if (!row.hasAttribute("data-grouped-draft") && !keys.has(row.dataset.threadItem ?? "")) break;
+    rows.push(row);
+  }
+  return rows;
+}
+
+// Confirm membership before writing any keys. A rejected move must leave both groups in place.
+export async function commitSidebarDrop(input: {
+  original: ThreadGroup | null;
+  destination: ThreadGroup | null | undefined;
+  changeGroup: (to: ThreadGroup | null, expected: ThreadGroup | null) => Promise<boolean>;
+  applyOrder: (undo: Array<() => Promise<boolean>>) => Promise<boolean>;
+  expandGroup: (id: string) => void;
+}) {
+  const { original, destination, changeGroup, applyOrder, expandGroup } = input;
+  const undo: Array<() => Promise<boolean>> = [];
+  if (destination === undefined) return applyOrder(undo);
+  if (!(await changeGroup(destination, original))) return false;
+  let completed = false;
+  try {
+    completed = await applyOrder(undo);
+    if (completed && destination) expandGroup(destination.id);
+    return completed;
+  } finally {
+    if (!completed) {
+      try {
+        for (const restore of undo.reverse()) await restore();
+      } finally {
+        // The expected destination guards against undoing another client's subsequent move.
+        await changeGroup(original, destination);
+      }
+    }
+  }
 }

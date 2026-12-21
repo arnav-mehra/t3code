@@ -30,6 +30,7 @@ import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { AsyncResult, Atom as ResourceAtom } from "effect/reactivity";
 import { serverEnvironment } from "../state/server";
+import { carriedGroupRows } from "./Sidebar.drag";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -1607,6 +1608,8 @@ describe("sidebar thread group collapse", () => {
     const heading = screen.container.querySelector<HTMLElement>(
       '[data-sidebar-row="group:active:layout-group"]',
     )!;
+    await userEvent.click(heading);
+    await expect.element(heading).toHaveAttribute("aria-expanded", "false");
     const draft = screen.container.querySelector<HTMLElement>('[data-testid="sidebar-draft-row"]')!;
     const dataTransfer = new DataTransfer();
     for (const type of ["dragstart", "dragover", "drop"]) {
@@ -1617,7 +1620,19 @@ describe("sidebar thread group collapse", () => {
       });
     }
     expect(drafts.getDraftSession(draftId)?.group?.id).toBe("layout-group");
-    expect(heading.closest("li")?.nextElementSibling?.textContent).toContain("Unsent prompt");
+    await expect.element(heading).toHaveAttribute("aria-expanded", "true");
+    const rows = () =>
+      carriedGroupRows(
+        heading.closest("li"),
+        new Set(
+          Array.from(
+            screen.container.querySelectorAll<HTMLElement>("[data-thread-item]"),
+            (row) => row.dataset.threadItem!,
+          ),
+        ),
+      );
+    expect(rows()).toHaveLength(3);
+    expect(rows()[0]?.textContent).toContain("Unsent prompt");
     const moved = screen.container.querySelector<HTMLElement>('[data-testid="sidebar-draft-row"]')!;
     const last = Array.from(
       screen.container.querySelectorAll<HTMLElement>('[data-testid="sidebar-row-outline"]'),
@@ -1631,7 +1646,8 @@ describe("sidebar thread group collapse", () => {
       });
     }
     expect(drafts.getDraftSession(draftId)?.groupAtEnd).toBe(true);
-    expect(last.closest("li")?.nextElementSibling?.textContent).toContain("Unsent prompt");
+    expect(rows()).toHaveLength(3);
+    expect(rows().at(-1)?.textContent).toContain("Unsent prompt");
   });
 
   it("uses a custom card layout inside a group and restores the compact row on reset", async () => {

@@ -220,7 +220,13 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     onDiscard(draftId);
   };
   return (
-    <li className={cn("list-none py-0.5", props.grouped && "ps-5")}>
+    <li
+      data-grouped-draft={props.grouped || undefined}
+      className={cn(
+        "list-none py-0.5",
+        props.grouped && "ps-5 [transform:translate3d(0,var(--sidebar-group-drag-y,0px),0)]",
+      )}
+    >
       <div
         role="button"
         tabIndex={0}
