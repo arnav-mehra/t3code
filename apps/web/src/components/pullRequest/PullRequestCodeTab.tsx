@@ -87,6 +87,7 @@ import { fileDiffRows } from "@t3tools/client-runtime/review-guide-tour";
 import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
 import { orderPullRequestFiles } from "./pullRequestFileOrder";
 import { orderDiffFilesForReview } from "@t3tools/client-runtime/diff-file-order";
+import { orderByTime } from "@t3tools/client-runtime/time-order";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import {
   buildFileDiffContentVersion,
@@ -155,7 +156,8 @@ import { PullRequestDiffStat, PullRequestMetaLine } from "./pullRequestPresentat
 import { PullRequestDiffUnavailableState } from "./PullRequestDiffUnavailableState";
 import { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
 import { hasCutLines } from "@t3tools/shared/diffCutLines";
-import { CUT_LINES_CSS, markCutLineNotes } from "./cutLineNotes";
+import pullRequestCodeTabCss from "./pullRequestCodeTab.css?inline";
+import { markCutLineNotes } from "./cutLineNotes";
 import {
   nextPendingReviewCommentId,
   pullRequestReviewKey,
@@ -210,13 +212,6 @@ interface DiffSlice {
   readonly nextCursor: string | null;
   readonly omittedFileStats: ReadonlyArray<PullRequestOmittedFileStat>;
 }
-
-// Show host counts outside the shadow root; hunk totals are zero when hosts withhold hunks.
-const REPLACE_FILE_COUNTS_CSS = `
-[data-diffs-header] [data-additions-count],
-[data-diffs-header] [data-deletions-count] {
-  display: none !important;
-}`;
 
 const NO_SLICES: ReadonlyArray<DiffSlice> = [];
 
@@ -505,16 +500,6 @@ function isRemovedLine(fileDiff: FileDiffMetadata, oldLine: number): boolean {
       return removed;
     });
   });
-}
-
-function newestCommitsFirst({ commits, provider }: PullRequestDetailView) {
-  // GitHub already lists a PR's commits oldest first, even ones that share a timestamp.
-  if (provider === "github") return commits.toReversed();
-  // GitLab preserves UTC offsets, so compare instants.
-  return commits
-    .map((commit) => ({ commit, at: Date.parse(commit.committedDate) }))
-    .sort((a, b) => b.at - a.at)
-    .map(({ commit }) => commit);
 }
 
 // Session-only: switching threads unmounts the panel, and the Code tab comes back as it was left.
@@ -1249,7 +1234,11 @@ function PullRequestCodeTab({
     );
   };
 
-  const orderedCommits = newestCommitsFirst(detail);
+  const orderedCommits =
+    // GitHub lists a PR's commits oldest first in topological order; committer dates can disagree.
+    detail.provider === "github"
+      ? detail.commits.toReversed()
+      : orderByTime(detail.commits, (commit) => commit.committedDate, true);
 
   const beginComment = (
     range: SelectedLineRange | null,
@@ -2264,7 +2253,7 @@ function PullRequestCodeTab({
               renderHeaderPrefix={renderHeaderPrefix}
               renderHeaderMetadata={renderHeaderMetadata}
               renderAnnotation={renderAnnotation}
-              unsafeCSSExtra={`${REPLACE_FILE_COUNTS_CSS}\n${CUT_LINES_CSS}`}
+              unsafeCSSExtra={pullRequestCodeTabCss}
             />
           </FileViewedToggleContext>
         </div>

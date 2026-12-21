@@ -243,7 +243,7 @@ const SYNTHESIS_STALL_TIMEOUT = "30 seconds";
 
 function elevenLabsAudioBody(
   model: string,
-  audio: ArrayBuffer,
+  audio: File,
   language: string,
   options: SpeechTranscriptionOptions,
 ) {
@@ -259,13 +259,13 @@ function elevenLabsAudioBody(
     form.append("keyterms", term);
   }
   form.set("tag_audio_events", "false");
-  form.set("file", new Blob([audio], { type: "audio/wav" }), "dictation.wav");
+  form.set("file", audio);
   return HttpClientRequest.bodyFormData(form);
 }
 
 function audioBody(
   provider: "openai" | "xai",
-  audio: ArrayBuffer,
+  audio: File,
   language: string,
   options: SpeechTranscriptionOptions,
 ) {
@@ -288,14 +288,17 @@ function audioBody(
     if (!options.speechSilenceFiltering) form.set("vad_threshold", "0");
   }
   // xAI ignores options that follow the file part.
-  form.set("file", new Blob([audio], { type: "audio/wav" }), "dictation.wav");
+  form.set("file", audio);
   return HttpClientRequest.bodyFormData(form);
 }
 
-function openRouterBody(model: string, audio: ArrayBuffer, language: string) {
+function openRouterBody(model: string, audio: Uint8Array, language: string, format: "wav" | "m4a") {
   return HttpClientRequest.bodyJsonUnsafe({
     model,
-    input_audio: { data: Buffer.from(audio).toString("base64"), format: "wav" },
+    input_audio: {
+      data: Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength).toString("base64"),
+      format,
+    },
     ...(language !== "auto" ? { language } : {}),
     provider: { zdr: true },
   });
@@ -326,7 +329,7 @@ export class CloudSpeech extends Context.Service<
       pcm: Uint8Array,
       options: SpeechTranscriptionOptions,
       model?: string | undefined,
-      encoding?: SpeechAudioEncoding,
+      encoding?: SpeechAudioEncoding | "m4a",
     ) => Effect.Effect<string, CloudSpeechError | SpeechInvalidAudioError | ServerSettingsError>;
   }
 >()("t3/speech/CloudSpeech") {}
@@ -883,7 +886,7 @@ export const layer = Layer.effect(
         pcm: Uint8Array,
         options: SpeechTranscriptionOptions,
         model?: string,
-        encoding: SpeechAudioEncoding = "float32",
+        encoding: SpeechAudioEncoding | "m4a" = "float32",
       ) {
         const source = (yield* credentials)[provider];
         if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
@@ -899,21 +902,24 @@ export const layer = Layer.effect(
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
         const directModel = selected?.split("/")[1];
         // PCM16 goes straight into the WAV container without a Float32 widening round-trip.
-        const wavInput = yield* Effect.try({
-          try: (): Float32Array | { readonly s16le: Uint8Array } => {
-            if (encoding === "pcm16") {
-              if (pcm.byteLength === 0 || pcm.byteLength % Int16Array.BYTES_PER_ELEMENT !== 0)
-                throw new Error("Invalid PCM16 audio.");
-              return { s16le: pcm };
-            }
-            return decodeSpeechPcm(pcm);
-          },
-          catch: () =>
-            new SpeechInvalidAudioError({
-              byteLength: pcm.byteLength,
-              message: "Invalid PCM audio.",
-            }),
-        });
+        const audio =
+          encoding === "m4a"
+            ? pcm
+            : yield* Effect.try({
+                try: () => {
+                  if (encoding === "pcm16") {
+                    if (pcm.byteLength === 0 || pcm.byteLength % Int16Array.BYTES_PER_ELEMENT !== 0)
+                      throw new Error("Invalid PCM16 audio.");
+                    return encodeSpeechWav({ s16le: pcm });
+                  }
+                  return encodeSpeechWav(decodeSpeechPcm(pcm));
+                },
+                catch: () =>
+                  new SpeechInvalidAudioError({
+                    byteLength: pcm.byteLength,
+                    message: "Invalid PCM audio.",
+                  }),
+              });
         const language = effectiveSpeechLanguage(cloudSpeechLanguages, options.speechLanguage);
         if (provider === "openrouter" && !(yield* models).some((entry) => entry.id === model))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
@@ -921,7 +927,6 @@ export const layer = Layer.effect(
           source,
           (reason, cause) => new CloudSpeechError({ provider, reason, cause }),
         );
-        const audio = encodeSpeechWav(wavInput).buffer;
         const url = new URL(endpoints[provider].url);
         if (provider === "deepgram") {
           url.searchParams.set("model", directModel!);
@@ -929,15 +934,26 @@ export const layer = Layer.effect(
           if (language === "auto") url.searchParams.set("detect_language", "true");
           else url.searchParams.set("language", language);
         }
+        const format = encoding === "m4a" ? "m4a" : "wav";
+        const file = () =>
+          new File(
+            [
+              audio.buffer instanceof ArrayBuffer
+                ? new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength)
+                : Uint8Array.from(audio),
+            ],
+            `dictation.${format}`,
+            { type: format === "m4a" ? "audio/mp4" : "audio/wav" },
+          );
         const request = HttpClientRequest.post(url.href).pipe(
           authorize(provider, key),
           provider === "deepgram" || provider === "assemblyai"
-            ? HttpClientRequest.bodyUint8Array(new Uint8Array(audio), "audio/wav")
+            ? HttpClientRequest.bodyUint8Array(audio, format === "m4a" ? "audio/mp4" : "audio/wav")
             : provider === "openrouter"
-              ? openRouterBody(model!, audio, language)
+              ? openRouterBody(model!, audio, language, format)
               : provider === "elevenlabs"
-                ? elevenLabsAudioBody(directModel!, audio, language, options)
-                : audioBody(provider, audio, language, options),
+                ? elevenLabsAudioBody(directModel!, file(), language, options)
+                : audioBody(provider, file(), language, options),
         );
         const unavailable = (cause: unknown) =>
           new CloudSpeechError({ provider, reason: "unavailable", cause });
