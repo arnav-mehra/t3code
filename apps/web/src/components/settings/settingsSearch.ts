@@ -1158,6 +1158,12 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "subagent-routing",
+    title: msg("Subagent routing"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+  },
+  {
     id: "text-generation-model",
     title: msg("Text generation model"),
     to: "/settings/threads",

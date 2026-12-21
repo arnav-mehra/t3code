@@ -4144,7 +4144,49 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           ],
         } as const;
         const override = [{ id: "reasoningEffort", value: "max" }] as const;
+        const routing = {
+          subagentRoutes: {
+            review: { providerInstanceId: antigravityId, model: "gemini-4-neon" },
+            debugging: { providerInstanceId: peerId, model: "peer-second" },
+          },
+        };
         const cases = [
+          {
+            name: "review switches providers",
+            settings: routing,
+            role: "review",
+            target: {},
+            expected: { instanceId: antigravityId, model: "gemini-4-neon" },
+          },
+          {
+            name: "debugging selects a second account",
+            settings: routing,
+            role: "debugging",
+            target: {},
+            expected: { instanceId: peerId, model: "peer-second" },
+          },
+          {
+            name: "explicit model overrides role",
+            settings: routing,
+            role: "review",
+            target: { model: "other-model" },
+            expected: { instanceId: codexInstanceId, model: "other-model" },
+          },
+          {
+            name: "unconfigured role inherits",
+            settings: routing,
+            role: "research",
+            target: {},
+            expected: inherited,
+          },
+          {
+            name: "accepted retry bypasses changed routes",
+            settings: routing,
+            role: "review",
+            retry: true,
+            target: {},
+            expected: inherited,
+          },
           {
             name: "partial override",
             target: { options: override },
@@ -4359,8 +4401,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
             const capabilities = yield* service.capabilities(scope);
             assert.deepEqual(capabilities.inheritedOptions, inherited.options);
+            if ("role" in testCase)
+              assert.deepEqual(capabilities.routedRoles, ["debugging", "review"]);
             yield* service.delegateTask(scope, {
               task: "Review the change.",
+              ...("role" in testCase ? { role: testCase.role } : {}),
               target: yield* decodeTarget(testCase.target),
               mode: "async",
               clientRequestId: testCase.name,

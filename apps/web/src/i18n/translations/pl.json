@@ -1,4 +1,12 @@
 {
+  "de6dd5daeba4bedb": "Wybór modeli podagentów",
+  "04c4668e3e050d7b": "Wybierz model dla każdego delegowanego zadania. Nieprzypisane role dziedziczą model nadrzędny. Jawnie wskazany dostawca lub model ma pierwszeństwo.",
+  "0c70ebf758b7d37a": "Dziedzicz model nadrzędny",
+  "4b155ec368397cd9": "Implementacja",
+  "80eea8bf570080ab": "Przegląd",
+  "c88e416e195a76ea": "Badania",
+  "f7e5677382908df8": "Debugowanie",
+  "32f47ed89434ad8f": "Projektowanie",
   "e47205bbe489d0ff": "Pozostaw ekran włączony, gdy aplikacja T3 Code jest otwarta",
   "15c46722850b5dca": "Zapobiega uśpieniu ekranu tego Maca, gdy aplikacja T3 Code jest otwarta. Nadal możesz zablokować ekran lub zamknąć pokrywę.",
   "bc8b998cf60be1c5": "Limity zasobów agentów",

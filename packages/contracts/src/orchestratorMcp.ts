@@ -162,6 +162,7 @@ export type OrchestratorMcpInteractionMode = typeof OrchestratorMcpInteractionMo
 
 export const OrchestratorMcpTaskRole = Schema.Literals([
   "implementation",
+  "debugging",
   "research",
   "review",
   "design",
@@ -909,6 +910,7 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   inheritedProviderInstanceId: Schema.NullOr(ProviderInstanceId),
   inheritedModel: Schema.NullOr(Schema.String),
+  routedRoles: Schema.optionalKey(Schema.Array(OrchestratorMcpTaskRole)),
   inheritedOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,

@@ -36,6 +36,7 @@ import {
   type OrchestratorMcpScheduleTaskInput,
   type OrchestratorMcpScheduleTaskResult,
   type OrchestratorMcpTarget,
+  OrchestratorMcpTaskRole,
   type OrchestratorMcpTaskCancelInput,
   type OrchestratorMcpTaskCancelResult,
   type OrchestratorMcpUpdateScheduledTaskInput,
@@ -3267,6 +3268,9 @@ const make = Effect.gen(function* () {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
         inheritedModel: inherited?.model ?? null,
+        routedRoles: OrchestratorMcpTaskRole.literals.filter(
+          (role) => settings.subagentRoutes[role] != null,
+        ),
         inheritedOptions:
           knownOptions(
             inherited?.options,
@@ -3385,9 +3389,25 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      // Replays return the accepted command even if a role has since been reassigned.
+      let requestedTarget = input.target;
+      if (
+        !isRetryOfAcceptedDelegation &&
+        !input.target?.providerInstanceId &&
+        !input.target?.driverKind &&
+        !input.target?.model
+      ) {
+        const settings = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() =>
+            failure("orchestration_error", "Unable to read subagent routing settings."),
+          ),
+        );
+        const route = settings.subagentRoutes[input.role ?? "general"];
+        if (route) requestedTarget = { ...input.target, ...route };
+      }
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: requestedTarget,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,

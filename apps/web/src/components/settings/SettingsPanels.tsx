@@ -15,6 +15,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import {
   AgentFeedbackMode,
+  OrchestratorMcpTaskRole,
   type DesktopUpdateChannel,
   IDLE_COMPACTION_MODES,
   type IdleCompactionMode,
@@ -55,6 +56,8 @@ import {
   manualUpdateGuidance,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
+import { providerInstanceEntriesFor } from "../../providerInstances";
+import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
@@ -635,6 +638,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Keep display on while T3 Code is open`]
       : []),
     ...(isElectron && settings.keepAwakeWhileOpen ? [gt`Keep awake while T3 Code is open`] : []),
+    ...(Object.values(settings.subagentRoutes ?? {}).some(Boolean) ? [gt`Subagent routing`] : []),
     ...(settings.agentBudgetsEnabled !== DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled
       ? [gt`Agent resource budgets`]
       : []),
@@ -794,6 +798,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
       keepDisplayAwakeWhileOpen: DEFAULT_UNIFIED_SETTINGS.keepDisplayAwakeWhileOpen,
       keepAwakeWhileOpen: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileOpen,
+      subagentRoutes: Object.fromEntries(
+        OrchestratorMcpTaskRole.literals.map((role) => [role, null]),
+      ),
       agentBudgetsEnabled: DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled,
       agentMaxTurns: DEFAULT_UNIFIED_SETTINGS.agentMaxTurns,
       agentCpuBudget: DEFAULT_UNIFIED_SETTINGS.agentCpuBudget,
@@ -2191,6 +2198,86 @@ function ScopedCompactIdleThreadsRow() {
   );
 }
 
+const roleLabels = {
+  implementation: msg("Implementation"),
+  review: msg("Review"),
+  research: msg("Research"),
+  debugging: msg("Debugging"),
+  design: msg("Design"),
+  test: msg("Test"),
+  general: msg("General"),
+} satisfies Record<OrchestratorMcpTaskRole, string>;
+function SubagentRouting() {
+  const gt = useGT();
+  const m = useMessages();
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const update = useUpdateScopedSettings();
+  const { environment, targets } = useSettingsScope();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
+  const providers =
+    (environment ? providersByEnvironment.get(environment.environmentId) : undefined) ??
+    EMPTY_SERVER_PROVIDERS;
+  const entries = providerInstanceEntriesFor(providers, settings, null);
+  const first = entries.find((entry) => entry.enabled && entry.isAvailable) ?? entries[0];
+  const disabledReason = useScopedModelDisabledReason(settings, entries);
+  const options = getCustomModelOptionsByInstance(settings, providers);
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["subagentRoutes"]}
+      {...setting("subagent-routing")}
+      description={gt`Choose a model for each delegated task. Unassigned roles inherit the parent model. An explicit provider or model overrides the route.`}
+    >
+      <div className="divide-y divide-border/50">
+        {OrchestratorMcpTaskRole.literals.map((role) => {
+          const route = settings.subagentRoutes?.[role];
+          const mixed = targets.some(
+            (t) => !Equal.equals(t.settings.subagentRoutes?.[role] ?? null, route ?? null),
+          );
+          const label = m(roleLabels[role]);
+          const active = route?.providerInstanceId ?? first?.instanceId;
+          return (
+            <div key={role} className="flex items-center justify-between gap-2 py-2">
+              <span className="text-sm">{label}</span>
+              <div className="flex min-w-0 items-center gap-2">
+                {active ? (
+                  <ProviderModelPicker
+                    environmentId={environment?.environmentId ?? null}
+                    activeInstanceId={active}
+                    model={route?.model ?? ""}
+                    lockedProvider={null}
+                    instanceEntries={entries}
+                    modelOptionsByInstance={options}
+                    triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                    triggerAriaLabel={label}
+                    {...(mixed
+                      ? { triggerLabel: gt`Mixed` }
+                      : !route
+                        ? { triggerLabel: gt`Inherit parent model` }
+                        : {})}
+                    getModelDisabledReason={disabledReason}
+                    onInstanceModelChange={(providerInstanceId, model) =>
+                      update({ subagentRoutes: { [role]: { providerInstanceId, model } } })
+                    }
+                  />
+                ) : (
+                  <span className="text-xs text-muted-foreground">{gt`No providers available`}</span>
+                )}
+                {route || mixed ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset to default`}
+                    onClick={() => update({ subagentRoutes: { [role]: null } })}
+                  />
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </SettingsRow>
+  );
+}
 export function ThreadsSettingsPanel() {
   const setting = useSearchableSetting();
   const messages = useMessages();
@@ -2459,6 +2546,9 @@ export function ThreadsSettingsPanel() {
         </SettingsSection>
       ) : null}
 
+      <SettingsSection id="subagents" title={gt`Subagents`}>
+        <SubagentRouting />
+      </SettingsSection>
       <SettingsSection id="text-generation" title={gt`Text generation`}>
         <SettingsRow
           serverScoped

@@ -1,4 +1,12 @@
 {
+  "de6dd5daeba4bedb": "Asignación de subagentes",
+  "04c4668e3e050d7b": "Elige un modelo para cada tarea delegada. Los roles sin asignar heredan el modelo del agente principal. Si indicas un proveedor o modelo, tendrá prioridad.",
+  "0c70ebf758b7d37a": "Heredar el modelo principal",
+  "4b155ec368397cd9": "Implementación",
+  "80eea8bf570080ab": "Revisión",
+  "c88e416e195a76ea": "Investigación",
+  "f7e5677382908df8": "Depuración",
+  "32f47ed89434ad8f": "Diseño",
   "e47205bbe489d0ff": "Mantener la pantalla encendida mientras T3 Code esté abierto",
   "15c46722850b5dca": "Evita que la pantalla de este Mac entre en reposo mientras T3 Code esté abierto. Puedes bloquear la pantalla o cerrar la tapa.",
   "bc8b998cf60be1c5": "Presupuestos de recursos de agentes",

@@ -1,4 +1,12 @@
 {
+  "de6dd5daeba4bedb": "Routage des sous-agents",
+  "04c4668e3e050d7b": "Choisissez un modèle par tâche déléguée. Les rôles non attribués héritent du modèle parent. Tout fournisseur ou modèle indiqué explicitement est prioritaire.",
+  "0c70ebf758b7d37a": "Hériter du modèle parent",
+  "4b155ec368397cd9": "Implémentation",
+  "80eea8bf570080ab": "Relecture",
+  "c88e416e195a76ea": "Recherche",
+  "f7e5677382908df8": "Débogage",
+  "32f47ed89434ad8f": "Conception",
   "e47205bbe489d0ff": "Garder l’écran allumé tant que T3 Code est ouvert",
   "15c46722850b5dca": "Empêche la mise en veille de l’écran de ce Mac lorsque T3 Code est ouvert. Vous pouvez toujours verrouiller l’écran ou fermer le capot.",
   "bc8b998cf60be1c5": "Budgets de ressources des agents",

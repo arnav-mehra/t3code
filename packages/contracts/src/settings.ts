@@ -1494,7 +1494,22 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
 const ProcessWarningCpu = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65536 }));
 const ProcessWarningMemory = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16777216 }));
 
+const SubagentTarget = Schema.optionalKey(
+  Schema.NullOr(
+    Schema.Struct({ providerInstanceId: ProviderInstanceId, model: TrimmedNonEmptyString }),
+  ),
+);
+const SubagentRoutes = Schema.Struct({
+  implementation: SubagentTarget,
+  review: SubagentTarget,
+  research: SubagentTarget,
+  debugging: SubagentTarget,
+  design: SubagentTarget,
+  test: SubagentTarget,
+  general: SubagentTarget,
+});
 export const ServerSettings = Schema.Struct({
+  subagentRoutes: SubagentRoutes.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
@@ -2360,6 +2375,7 @@ export const ServerSettingsPatch = Schema.Struct({
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   autoUpdateProviders: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
+  subagentRoutes: Schema.optionalKey(SubagentRoutes),
   agentBudgetsEnabled: Schema.optionalKey(Schema.Boolean),
   agentMaxTurns: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 })),
