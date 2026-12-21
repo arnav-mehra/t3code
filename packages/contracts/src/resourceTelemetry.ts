@@ -134,6 +134,13 @@ export const HostDiskSnapshot = Schema.Struct({
 });
 export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 
+export const ThreadResourceUsage = Schema.Struct({
+  cpuPercent: Schema.NullOr(Schema.Number),
+  memoryMiB: Schema.Number,
+  processCount: NonNegativeInt,
+});
+export type ThreadResourceUsage = typeof ThreadResourceUsage.Type;
+
 export const HostResourcesSnapshot = Schema.Struct({
   sampledAt: NonNegativeInt,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),

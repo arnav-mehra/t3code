@@ -28,7 +28,8 @@ import {
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom as ResourceAtom } from "effect/reactivity";
+import { serverEnvironment } from "../state/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -1745,6 +1746,33 @@ describe("sidebar thread group collapse", () => {
 });
 
 describe("sidebar thread hover card", () => {
+  it("requests CPU and memory only for the hovered chat", async () => {
+    const activeProject = project("active");
+    const threads = [threadShell(activeProject.id, 0), threadShell(activeProject.id, 1)];
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    const reading = ResourceAtom.make(
+      AsyncResult.success({ cpuPercent: 127.5, memoryMiB: 1536, processCount: 2 }),
+    );
+    using usage = vi.spyOn(serverEnvironment, "threadResources").mockReturnValue(reading);
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+    expect(usage).not.toHaveBeenCalled();
+    await userEvent.hover(screen.getByText("Thread 1").first());
+    const text = () => document.querySelector('[data-slot="tooltip-popup"]')?.textContent;
+    await expect.poll(text).toContain("127.5%");
+    expect(text()).toContain("1.50 GiB");
+    expect(usage).toHaveBeenCalledWith({
+      environmentId: threads[1]!.environmentId,
+      input: { threadId: threads[1]!.id },
+    });
+  });
+
   it("lays a right-to-left machine name out right to left", async () => {
     using stack = new DisposableStack();
     const activeProject = project("active");

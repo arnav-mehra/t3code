@@ -331,6 +331,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
     Layer.succeed(
       HostResources.HostResources,
       HostResources.HostResources.of({
+        readThread: Effect.fn("Benchmark.readThread")(() => Effect.succeed(null)),
         read: Effect.succeed({
           sampledAt: 0,
           cpuUtilization: null,

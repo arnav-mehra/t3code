@@ -8,6 +8,7 @@ import type {
   HostPressureLevel,
   HostPressureSevereSince,
   HostResourcesSnapshot,
+  ThreadResourceUsage,
 } from "@t3tools/contracts";
 import {
   CALM_HOST_PRESSURE,
@@ -35,6 +36,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as Config from "../config.ts";
+import { readThreadUsage } from "./ThreadResources.ts";
 import { macAgentUsage } from "./Model.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import { readWindowsFixedDrivesNative, type WindowsFixedDrive } from "./windowsFixedDrives.ts";
@@ -43,6 +45,7 @@ export class HostResources extends Context.Service<
   HostResources,
   {
     readonly read: Effect.Effect<HostResourcesSnapshot>;
+    readonly readThread: (threadId: ThreadId) => Effect.Effect<ThreadResourceUsage | null>;
     /** Changes only; samples while someone listens. */
     readonly pressure: Stream.Stream<HostPressure>;
     /** The latest pressure, sampling once when nobody listens. */
@@ -1406,7 +1409,19 @@ const make = Effect.fn("makeHostResources")(function* () {
   const readPressure = Stream.runHead(pressure).pipe(
     Effect.map((latest) => (latest._tag === "Some" ? latest.value : CALM_HOST_PRESSURE)),
   );
-  return HostResources.of({ read: Cache.get(cache, "host"), pressure, readPressure });
+  const readThread = (threadId: ThreadId) =>
+    readThreadUsage(threadId, 1, "cpu").pipe(
+      Effect.provideService(AgentScope.AgentScope, agentScope),
+      Effect.provideService(NativeTelemetryClient.NativeTelemetryClient, nativeTelemetry),
+      Effect.map(({ cpuPercent, memoryMiB, processCount }) => ({
+        cpuPercent,
+        memoryMiB,
+        processCount,
+      })),
+      Effect.timeout("4 seconds"),
+      Effect.orElseSucceed(() => null),
+    );
+  return HostResources.of({ read: Cache.get(cache, "host"), pressure, readPressure, readThread });
 });
 
 export const layer = Layer.effect(HostResources, make());

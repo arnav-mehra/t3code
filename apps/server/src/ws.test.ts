@@ -441,6 +441,7 @@ const makeLayerConfigSources = () => {
     Layer.succeed(
       HostResources.HostResources,
       HostResources.HostResources.of({
+        readThread: () => Effect.succeed(null),
         read: Effect.succeed({
           sampledAt: 0,
           cpuUtilization: null,

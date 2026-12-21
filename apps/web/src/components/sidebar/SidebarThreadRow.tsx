@@ -85,6 +85,7 @@ import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
+import { serverEnvironment } from "../../state/server";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadEnvironment } from "../../state/threads";
 import {
@@ -322,6 +323,36 @@ export function SidebarProviderStack(props: {
   );
 }
 
+// Only mounted by the shared tooltip while this row is hovered.
+function ThreadResourceLine({ thread }: { thread: SidebarThreadSummary }) {
+  const gt = useGT();
+  const { data, isPending } = useEnvironmentQuery(
+    serverEnvironment.threadResources({
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id },
+    }),
+  );
+  const unavailable = isPending ? "…" : gt`Unavailable`;
+  const cpu = data?.cpuPercent;
+  const memory = data?.memoryMiB;
+  return (
+    <div className="flex items-center gap-2 text-foreground/75 tabular-nums">
+      <span>
+        <T>CPU</T> {cpu == null ? unavailable : `${cpu}%`}
+      </span>
+      <span aria-hidden>·</span>
+      <span>
+        <T>Memory</T>{" "}
+        {memory == null
+          ? unavailable
+          : memory >= 1024
+            ? `${(memory / 1024).toFixed(2)} GiB`
+            : `${memory} MiB`}
+      </span>
+    </div>
+  );
+}
+
 function SidebarThreadTooltip({
   thread,
   project,
@@ -476,6 +507,7 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
+        <ThreadResourceLine thread={thread} />
         {thread.runtime?.lastError ? (
           <div
             className={cn(

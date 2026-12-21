@@ -1656,6 +1656,13 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:process-diagnostics",
       tag: WS_METHODS.serverGetProcessDiagnostics,
     }),
+    threadResources: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:thread-resources",
+      tag: WS_METHODS.serverGetThreadResources,
+      idleTtlMs: 0,
+      staleTimeMs: 0,
+      refreshIntervalMs: 5_000,
+    }),
     hostResources: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:host-resources",
       idleTtlMs: 0,
