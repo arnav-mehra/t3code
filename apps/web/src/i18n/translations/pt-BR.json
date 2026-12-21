@@ -45,8 +45,6 @@
   "53d5e5e09bb7c953": "Salvar ordem",
   "3167d51b1e7bd526": ["Padrão RE2 inválido na linha ", ["line"], "."],
   "b25a862e607a6f98": "Insira uma expressão RE2 por linha sem barras delimitadoras. Vale a primeira correspondência com o caminho relativo ao repositório. Os demais arquivos aparecem depois na ordem habitual.",
-  "ef114d53bdcf0866": "Seções expandidas ao abrir",
-  "f1aea93caa4236c6": "Restaurar as seções expandidas por padrão nos pull requests",
   "9fee73fef652b246": "Comentários",
   "dce1ff086726a173": "Em andamento",
   "a6e002475b3f291c": "Na fila",

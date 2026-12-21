@@ -10,7 +10,6 @@ import { userEvent } from "vite-plus/test/browser";
 const state = vi.hoisted(() => ({
   update: vi.fn(),
   canUpdate: true,
-  sections: undefined as ClientSettings["pullRequestExpandedSections"] | undefined,
   timestampFormat: "locale" as "locale" | "12-hour" | "24-hour",
   openLink: vi.fn(async () => {}),
 }));
@@ -31,8 +30,6 @@ vi.mock(import("~/hooks/useSettings"), async (original) => ({
   useClientSettings: ((select?: (settings: ClientSettings) => unknown) => {
     const settings = {
       ...DEFAULT_CLIENT_SETTINGS,
-      pullRequestExpandedSections:
-        state.sections ?? DEFAULT_CLIENT_SETTINGS.pullRequestExpandedSections,
       timestampFormat: state.timestampFormat,
     };
     return select ? select(settings) : settings;
@@ -56,7 +53,6 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
 });
 
 function setup() {
-  state.sections = undefined;
   state.update.mockReset();
   state.update.mockResolvedValue({ _tag: "Success", value: undefined });
   state.canUpdate = true;
@@ -144,23 +140,10 @@ const tab = (
 );
 
 async function render(value = detail, view: "summary" | "comments" | "checks" = "summary") {
-  const screen = await renderUi(tab(value, undefined, false, view));
-  const { container } = screen;
-  const heading = (title: string) => {
-    const section = container.querySelector(`section[aria-label="${title}"]`);
-    expect(section, `section ${title}`).not.toBeNull();
-    return [...section!.querySelectorAll("button")].find(
-      (button) => button.querySelector("span")?.textContent === title,
-    )!;
-  };
-  return Object.assign(screen, {
-    click: (title: string) => act(async () => heading(title).click()),
-    expanded: (title: string) => heading(title).getAttribute("aria-expanded"),
-    visibleText: () => container.innerText,
-  });
+  return renderUi(tab(value, undefined, false, view));
 }
 
-it("keeps an unsaved description when collapsed and reopened, and after a failed save", async () => {
+it("keeps an unsaved description after a failed save", async () => {
   setup();
   state.update.mockResolvedValue({ _tag: "Failure", cause: new Error("offline") });
   await using screen = await render();
@@ -170,9 +153,6 @@ it("keeps an unsaved description when collapsed and reopened, and after a failed
   const textarea = screen.container.querySelector("textarea")!;
   await userEvent.clear(textarea);
   await userEvent.type(textarea, "Unsaved description");
-  await screen.click("Description");
-  expect(screen.expanded("Description")).toBe("false");
-  await screen.click("Description");
   expect(screen.container.querySelector("textarea")!.value).toBe("Unsaved description");
 
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -206,7 +186,7 @@ it("ticks a description checkbox placed after an attachment and edits from the t
   expect(screen.container.querySelector("textarea")!.value).toBe(ticked);
 });
 
-it("keeps failures visible and expands queued and running checks independently", async () => {
+it("shows all check groups initially and lets users collapse each independently", async () => {
   setup();
   const base = { description: null, url: null };
   await using screen = await render(
@@ -223,7 +203,6 @@ it("keeps failures visible and expands queued and running checks independently",
     "checks",
   );
   expect(screen.container.querySelector('section[aria-label="Description"]')).toBeNull();
-  if (screen.expanded("Checks") !== "true") await screen.click("Checks");
   const section = screen.container.querySelector('section[aria-label="Checks"]')!;
   const summaries = [...section.querySelectorAll("summary")];
   expect(summaries.map((row) => row.textContent)).toEqual([
@@ -232,40 +211,25 @@ it("keeps failures visible and expands queued and running checks independently",
     "Passed1",
     "Skipped1",
   ]);
-  expect(section.querySelectorAll("details[open]")).toHaveLength(0);
+  expect(section.querySelectorAll("details[open]")).toHaveLength(4);
   expect(section.querySelector("li")?.textContent).toContain("Unit");
   await userEvent.click(summaries[1]!);
-  expect(section.querySelector("details[open] li")?.textContent).toContain("Build");
-  await userEvent.click(summaries[0]!);
-  expect(section.querySelectorAll("details[open]")).toHaveLength(2);
-  await userEvent.click(summaries[1]!);
+  expect(section.querySelectorAll("details[open]")).toHaveLength(3);
+  expect(section.querySelector("details:not([open]) li")?.textContent).toContain("Build");
   expect(section.querySelector("details[open] li")?.textContent).toContain("Browser");
 });
 
-it("applies section defaults each time the same pull request opens", async () => {
+it.each([
+  ["summary", "Description", "Original description"],
+  ["comments", "Comments", "No comments yet."],
+  ["checks", "Checks", "Unit tests"],
+] as const)("shows %s directly without a section toggle", async (view, label, content) => {
   setup();
-  {
-    await using screen = await render();
-    expect(screen.expanded("Description")).toBe("true");
-    expect(screen.container.querySelector('section[aria-label="Checks"]')).toBeNull();
-    await using checks = await render(detail, "checks");
-    expect(checks.expanded("Checks")).toBe("false");
-    await using comments = await render(detail, "comments");
-    expect(comments.expanded("Comments (0)")).toBe("true");
-  }
-  state.sections = { description: false, checks: true, comments: false };
-  {
-    await using screen = await render();
-    expect(screen.expanded("Description")).toBe("false");
-    await using checks = await render(detail, "checks");
-    expect(checks.expanded("Checks")).toBe("true");
-    await using comments = await render(detail, "comments");
-    expect(comments.expanded("Comments (0)")).toBe("false");
-    await checks.click("Checks");
-    expect(checks.expanded("Checks")).toBe("false");
-  }
-  await using reopened = await render(detail, "checks");
-  expect(reopened.expanded("Checks")).toBe("true");
+  await using screen = await render(detail, view);
+  const section = screen.container.querySelector<HTMLElement>(`section[aria-label="${label}"]`);
+  expect(section).not.toBeNull();
+  expect(section?.querySelector('[data-slot="collapsible-trigger"]')).toBeNull();
+  expect(section?.innerText).toContain(content);
 });
 
 it("shows placeholders, not zero reviewers and comments, until activity loads", async () => {

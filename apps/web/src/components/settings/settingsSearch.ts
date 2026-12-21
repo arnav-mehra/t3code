@@ -1499,12 +1499,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["github pr changed files regex regexp regular expressions sort paths priority"],
   },
   {
-    id: "pull-request-expanded-sections",
-    title: msg("Sections expanded on open"),
-    to: "/settings/diffs",
-    searchTerms: ["pull requests pr summary description checks comments collapse expand default"],
-  },
-  {
     id: "pull-request-links-open-in-app",
     title: msg("Open pull requests in T3 Code"),
     to: "/settings/diffs",

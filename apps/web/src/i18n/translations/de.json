@@ -45,8 +45,6 @@
   "53d5e5e09bb7c953": "Reihenfolge speichern",
   "3167d51b1e7bd526": ["Ungültiges RE2-Muster in Zeile ", ["line"], "."],
   "b25a862e607a6f98": "Ein RE2-Muster pro Zeile ohne umschließende Schrägstriche. Der erste Treffer für den Pfad relativ zum Repository zählt. Die übrigen Dateien folgen in der üblichen Reihenfolge.",
-  "ef114d53bdcf0866": "Beim Öffnen ausgeklappte Abschnitte",
-  "f1aea93caa4236c6": "Ausgeklappte Pull-Request-Abschnitte zurücksetzen",
   "9fee73fef652b246": "Kommentare",
   "dce1ff086726a173": "In Bearbeitung",
   "a6e002475b3f291c": "In Warteschlange",

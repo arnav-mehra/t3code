@@ -49,7 +49,7 @@ export function PullRequestCheckGroups({
                 resolve,
               );
         return (
-          <details key={status} className="group/checks">
+          <details key={status} open className="group/checks">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-1.5 py-1.5 text-xs font-medium hover:bg-accent/60 [&::-webkit-details-marker]:hidden">
               <ChevronRightIcon
                 aria-hidden

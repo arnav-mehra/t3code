@@ -576,7 +576,6 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   const fixCheckLabel =
     requestedFixCheckLabel ?? gt({ context: "verb, fix a review finding" })`Fix`;
   const terminology = sourceControlClients.get(detail.provider).changeRequest;
-  const expanded = useClientSettings((settings) => settings.pullRequestExpandedSections);
   const viewKey = `${environmentId}:${detail.url}:${view}`;
   const rememberView = (patch: Partial<SummaryView>) => {
     const view = summaryViewByScopeKey.get(viewKey) ?? {
@@ -707,33 +706,6 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const location = parsePullRequestAnchor(revealUrl);
-  const nextChecksReveal = location?.kind === "checks" ? 1 : 0;
-  const nextDescriptionReveal = location?.kind === "summary" && location.anchor !== "top" ? 1 : 0;
-  const [reveals, setReveals] = useState(() => ({
-    viewKey,
-    seenRevealUrl: revealUrl,
-    checks: nextChecksReveal,
-    description: nextDescriptionReveal,
-  }));
-  const currentReveals =
-    reveals.viewKey !== viewKey
-      ? {
-          viewKey,
-          seenRevealUrl: revealUrl,
-          checks: nextChecksReveal,
-          description: nextDescriptionReveal,
-        }
-      : reveals.seenRevealUrl !== revealUrl
-        ? {
-            viewKey,
-            seenRevealUrl: revealUrl,
-            checks: reveals.checks + nextChecksReveal,
-            description: reveals.description + nextDescriptionReveal,
-          }
-        : reveals;
-  if (currentReveals !== reveals) setReveals(currentReveals);
-  const checksReveals = currentReveals.checks;
-  const descriptionReveals = currentReveals.description;
   const stopHolding = useRef<(() => void) | null>(null);
   // A restore clamped by content still loading must not overwrite the saved position.
   const restoringScroll = useRef(false);
@@ -758,14 +730,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
     // A heading may still be rendering; the link stays pending until it appears.
     if (!target) return;
     stopHolding.current?.();
-    const heading = target.hasAttribute("data-pull-request-summary-section")
-      ? null
-      : target.closest("[data-pull-request-summary-section]")?.firstElementChild;
-    stopHolding.current = holdLinkedNodeInView(
-      target,
-      root,
-      () => (heading?.getBoundingClientRect().height ?? 0) + (heading ? 8 : 0),
-    );
+    stopHolding.current = holdLinkedNodeInView(target, root, () => 0);
     onRevealSettled?.(revealUrl);
   });
   const editingDescription = bodyScope?.url === detail.url;
@@ -773,7 +738,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   useEffect(() => {
     revealSummary();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- retries once the description markdown renders, including after its editor closes
-  }, [revealUrl, description, checksReveals, descriptionReveals, editingDescription]);
+  }, [revealUrl, description, viewKey, editingDescription]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts a remounted Summary back at the scroll position it left, before paint
   useLayoutEffect(() => {
     const scrollTop = summaryViewByScopeKey.get(viewKey)?.scrollTop ?? 0;
@@ -1113,13 +1078,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
             <WorkflowRunsAbout item={workflowRunsAboutPullRequest(reference, detail.url)} />
           </section>
 
-          <PullRequestSection
-            key={`description:${detail.url}`}
-            defaultOpen={expanded.description}
-            title={gt`Description`}
-            keepMounted
-            revealCount={descriptionReveals}
-          >
+          <section key={`description:${detail.url}`} aria-label={gt`Description`} className="p-4">
             <div className="group">
               {editingDescription ? (
                 <PullRequestMarkdownEditor
@@ -1170,15 +1129,14 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
                 </div>
               )}
             </div>
-          </PullRequestSection>
+          </section>
         </>
       ) : view === "checks" ? (
-        <PullRequestSection
+        <section
           key={`checks:${detail.url}`}
-          defaultOpen={expanded.checks}
-          title={gt({ context: "CI checks section" })`Checks`}
-          name="checks"
-          revealCount={checksReveals}
+          aria-label={gt({ context: "CI checks section" })`Checks`}
+          data-pull-request-summary-section="checks"
+          className="p-4"
         >
           {checksStale ? (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -1238,13 +1196,11 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
               }}
             </PullRequestCheckGroups>
           )}
-        </PullRequestSection>
+        </section>
       ) : (
-        <PullRequestSection
-          key={`comments:${detail.url}`}
-          defaultOpen={expanded.comments}
-          title={gt`Comments (${{ count: activityPending ? "…" : detail.commentCount }})`}
-          actions={
+        <section key={`comments:${detail.url}`} aria-label={gt`Comments`} className="px-4 pb-4">
+          <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-1 bg-background py-2">
+            <h3 className="text-xs font-medium text-muted-foreground">{gt`Comments (${{ count: activityPending ? "…" : detail.commentCount }})`}</h3>
             <div className="flex shrink-0 items-center gap-1">
               <Menu>
                 <MenuTrigger
@@ -1304,8 +1260,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
                 {commentOrder === "newest" ? gt`Newest first` : gt`Oldest first`}
               </Button>
             </div>
-          }
-        >
+          </div>
           {activityPending ? (
             <PullRequestConversationGhost terminology={terminology} />
           ) : activityError ? (
@@ -1365,7 +1320,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
               )}
             </>
           )}
-        </PullRequestSection>
+        </section>
       )}
     </div>
   );

@@ -45,8 +45,6 @@
   "53d5e5e09bb7c953": "Enregistrer l’ordre",
   "3167d51b1e7bd526": ["Motif RE2 invalide à la ligne ", ["line"], "."],
   "b25a862e607a6f98": "Saisissez une expression RE2 par ligne, sans barres obliques autour. La première correspondance avec le chemin relatif au dépôt est retenue. Les autres fichiers suivent dans l’ordre habituel.",
-  "ef114d53bdcf0866": "Sections dépliées à l’ouverture",
-  "f1aea93caa4236c6": "Rétablir les sections dépliées par défaut des pull requests",
   "9fee73fef652b246": "Commentaires",
   "dce1ff086726a173": "En cours",
   "a6e002475b3f291c": "En attente",

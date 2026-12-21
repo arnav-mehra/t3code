@@ -45,8 +45,6 @@
   "53d5e5e09bb7c953": "Zapisz kolejność",
   "3167d51b1e7bd526": ["Nieprawidłowy wzorzec RE2 w wierszu ", ["line"], "."],
   "b25a862e607a6f98": "Wpisz po jednym wyrażeniu RE2 w wierszu bez otaczających ukośników. Liczy się pierwsze dopasowanie do ścieżki względem repozytorium. Pozostałe pliki pojawią się dalej w zwykłej kolejności.",
-  "ef114d53bdcf0866": "Sekcje rozwinięte przy otwarciu",
-  "f1aea93caa4236c6": "Przywróć domyślne rozwinięte sekcje pull requestu",
   "9fee73fef652b246": "Komentarze",
   "dce1ff086726a173": "W toku",
   "a6e002475b3f291c": "W kolejce",

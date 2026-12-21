@@ -45,8 +45,6 @@
   "53d5e5e09bb7c953": "Guardar orden",
   "3167d51b1e7bd526": ["Patrón RE2 no válido en la línea ", ["line"], "."],
   "b25a862e607a6f98": "Escribe una expresión RE2 por línea sin barras delimitadoras. Se usa la primera coincidencia con la ruta relativa al repositorio. Los demás archivos siguen en el orden habitual.",
-  "ef114d53bdcf0866": "Secciones desplegadas al abrir",
-  "f1aea93caa4236c6": "Restablecer las secciones desplegadas de los pull requests",
   "9fee73fef652b246": "Comentarios",
   "dce1ff086726a173": "En curso",
   "a6e002475b3f291c": "En cola",
