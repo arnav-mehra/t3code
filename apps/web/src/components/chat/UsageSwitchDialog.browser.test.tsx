@@ -42,6 +42,7 @@ function prompt(
   return (
     <UsageSwitchDialog
       environmentId={environmentId}
+      autoSelect={vi.fn()}
       select={select}
       source={entries[0]!}
       entries={entries}
@@ -155,6 +156,7 @@ it("dismisses an exhausted subscription across chats for the same limit window",
   const view = (threadKey: string) => (
     <UsageSwitchDialog
       environmentId="shared-dismissal"
+      autoSelect={vi.fn()}
       threadKey={threadKey}
       source={entries[0]!}
       entries={entries}

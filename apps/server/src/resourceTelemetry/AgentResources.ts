@@ -120,8 +120,6 @@ export const checkBudget = Effect.fn("checkBudget")(function* (
   );
 });
 
-// Require explicit ownership. A shared provider's MCP helpers can inherit the T3
-// marker too, but only Codex command shells also carry CODEX_THREAD_ID.
 export function protectedBranches(tree: ReturnType<typeof agentTree>) {
   const protectedPids = new Set<number>();
   for (const { process: p } of tree) {
@@ -130,6 +128,8 @@ export function protectedBranches(tree: ReturnType<typeof agentTree>) {
   return protectedPids;
 }
 
+// Require explicit ownership. A shared provider's MCP helpers can inherit the T3
+// marker too, but only Codex command shells also carry CODEX_THREAD_ID.
 export function cleanupTargets(
   samples: readonly ResourceMonitorProcessSample[],
   roots: Roots,

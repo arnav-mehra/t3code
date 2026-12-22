@@ -33,7 +33,7 @@ export function UsageSwitchDialog(props: {
   settings: UnifiedSettings;
   failure: { id: string; resetAt: string | null; code: string | null } | null;
   select: (id: ProviderInstanceId, model: string) => void;
-  autoSelect?: (id: ProviderInstanceId, model: string) => void;
+  autoSelect: (id: ProviderInstanceId, model: string) => void;
 }) {
   const { source, model, entries, settings, failure } = props;
   const reset = Date.parse(failure?.resetAt ?? "");
@@ -72,14 +72,7 @@ export function UsageSwitchDialog(props: {
       auto.entry.instanceId,
       auto.model.slug,
     ]);
-    return (
-      <AutoSelect
-        key={notice}
-        notice={notice}
-        target={auto}
-        select={props.autoSelect ?? props.select}
-      />
-    );
+    return <AutoSelect key={notice} notice={notice} target={auto} select={props.autoSelect} />;
   }
   if (dismissed.has(key)) return null;
   if (!options.length) return null;

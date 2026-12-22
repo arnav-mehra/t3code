@@ -162,7 +162,7 @@ export const make = Effect.gen(function* () {
       });
     return {
       subscribe: Effect.fnUntraced(function* (target: PullRequestEventsInput) {
-        const key = target.host + "\n" + fingerprint;
+        const key = `https://${target.host}/${target.repository}/pull/${target.number}\n${fingerprint}`;
         const now = yield* Clock.currentTimeMillis;
         if ((pausedUntil.get(key) ?? 0) > now) return Option.none<typeof Subscription.Type>();
         const result = yield* cli

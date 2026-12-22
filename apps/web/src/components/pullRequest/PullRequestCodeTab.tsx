@@ -759,22 +759,9 @@ function PullRequestCodeTab({
   const refreshWithheldFiles = useEffectEvent(() => {
     for (const path of withheldPaths) atomRegistry.refresh(withheldFileDiff(path));
   });
-  const appliedRefreshToken = useRef(refreshToken);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a new refresh token clears loaded slices and refetches the first diff page and viewed files
-  useEffect(() => {
-    if (appliedRefreshToken.current === refreshToken) return;
-    appliedRefreshToken.current = refreshToken;
-    setSliceState({ key: scopeKey, cursor: null, slices: NO_SLICES });
-    // An equal refetch keeps the answer's identity, so the emptied slices refill only if the
-    // applied page is forgotten too.
-    setAppliedPage(null);
-    refreshFirstDiffPage();
-    refreshWithheldFiles();
-    refreshFilesViewed();
-  }, [refreshToken, scopeKey, refreshFirstDiffPage, refreshFilesViewed]);
   // Viewed flags can change independently of the code. Keep polling them, but only
   // reload patches for a new comparison, a turn, a failed read or a host without both refs.
-  const appliedRefresh = useRef({ backgroundRefreshToken, pollToken, revision });
+  const appliedRefresh = useRef({ refreshToken, backgroundRefreshToken, pollToken, revision });
   const retryDiff =
     diffQuery.error !== null ||
     loadedSlices.length === 0 ||
@@ -782,16 +769,19 @@ function PullRequestCodeTab({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- revalidate in place so open drafts and scroll survive a new comparison
   useEffect(() => {
     const previous = appliedRefresh.current;
-    const turn = previous.backgroundRefreshToken !== backgroundRefreshToken;
-    if (!turn && previous.pollToken === pollToken && previous.revision === revision) return;
-    appliedRefresh.current = { backgroundRefreshToken, pollToken, revision };
+    const force =
+      previous.refreshToken !== refreshToken ||
+      previous.backgroundRefreshToken !== backgroundRefreshToken;
+    if (!force && previous.pollToken === pollToken && previous.revision === revision) return;
+    appliedRefresh.current = { refreshToken, backgroundRefreshToken, pollToken, revision };
     refreshFilesViewed();
     // A new key already starts its own query, including any expanded withheld files.
-    if (!turn && revision !== null && (previous.revision !== revision || !retryDiff)) return;
+    if (!force && revision !== null && (previous.revision !== revision || !retryDiff)) return;
     setSliceState((previous) => ({ ...previous, cursor: null }));
     refreshFirstDiffPage();
     refreshWithheldFiles();
   }, [
+    refreshToken,
     backgroundRefreshToken,
     pollToken,
     revision,
@@ -1622,6 +1612,11 @@ function PullRequestCodeTab({
   };
   const toolbar = (
     <div className="@container flex h-10 min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-4 text-xs text-muted-foreground">
+      {diffQuery.error && loadedSlices.length > 0 && cursor === null ? (
+        <Button variant="outline" size="xs" onClick={() => diffQuery.refresh()}>
+          <T>Refresh failed. Retry</T>
+        </Button>
+      ) : null}
       <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-clip">
         {orderedCommits.length > 0 ? (
           <DropdownMenu>

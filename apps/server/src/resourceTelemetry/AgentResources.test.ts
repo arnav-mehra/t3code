@@ -1,4 +1,9 @@
-import { devServers, idleListeners, IdleServerTimer } from "./IdleDevServers.ts";
+import {
+  verifiedIdleTargets,
+  devServers,
+  idleListeners,
+  IdleServerTimer,
+} from "./IdleDevServers.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   type ResourceMonitorProcessSample,
@@ -190,4 +195,29 @@ it("flags only surviving process identities, ignoring exited, reused and zombie 
   ];
   expect(markSurvivors(targets, observed, survivors)).toEqual([1]);
   expect(survivors.size).toBe(1);
+});
+
+it("signals an opaque macOS launcher after its verified worker despite sleep heartbeat churn", () => {
+  const shell = sample(1, { pid: 200, ppid: 123, name: "bash", devServer: true });
+  const worker = sample(1, {
+    pid: 201,
+    ppid: 200,
+    name: "node",
+    devServer: true,
+    threadMarker: "t",
+    cleanupAllowed: true,
+  });
+  const tree = (pid: number) =>
+    devServers(
+      [sample(1), shell, worker, sample(1, { name: "sleep", pid, ppid: 200 })],
+      roots,
+      new Set(),
+    )[0]!;
+  const before = tree(202),
+    after = tree(203);
+  expect(verifiedIdleTargets(before, after).map((p) => p.pid)).toEqual([201, 200]);
+  expect(verifiedIdleTargets(before, [after[0]!, { ...worker, startTimeMs: 5 }])).toEqual([]);
+  expect(verifiedIdleTargets(before, [after[0]!, { ...worker, cleanupAllowed: false }])).toEqual(
+    [],
+  );
 });

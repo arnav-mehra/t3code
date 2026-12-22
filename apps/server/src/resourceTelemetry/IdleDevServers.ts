@@ -66,6 +66,33 @@ export function devServers(
   });
 }
 
+// macOS may hide the environment of system wrappers. devServers has already
+// rejected explicit exemptions and checked the recognized descendants' ownership.
+export function verifiedIdleTargets(
+  before: readonly ResourceMonitorProcessSample[],
+  after: readonly ResourceMonitorProcessSample[],
+) {
+  const stable = (rows: readonly ResourceMonitorProcessSample[]) =>
+    rows.filter((p) => p.name !== "sleep");
+  const identities = new Map(stable(before).map((p) => [p.pid, p]));
+  const current = stable(after);
+  if (current.length !== identities.size || after.some((p) => p.cleanupAllowed === false))
+    return [];
+  for (const p of current) {
+    const old = identities.get(p.pid);
+    if (
+      !old ||
+      !p.startTimeMs ||
+      old.startTimeMs !== p.startTimeMs ||
+      old.ppid !== p.ppid ||
+      old.name !== p.name ||
+      old.threadMarker !== p.threadMarker
+    )
+      return [];
+  }
+  return current.reverse();
+}
+
 export class IdleServerTimer {
   private since = 0;
   private last = 0;
@@ -169,20 +196,13 @@ export const startIdleDevServers = Effect.fn("startIdleDevServers")(function* (
         (yield* active).has(ThreadId.make(server.threadMarker))
       )
         continue;
-      // Don't signal a subtree that changed while checking its listeners.
-      const identities = new Map(tree.map((p) => [p.pid, p]));
-      if (
-        verified.some(
-          (p) =>
-            !p.cleanupAllowed ||
-            !p.startTimeMs ||
-            identities.get(p.pid)?.startTimeMs !== p.startTimeMs ||
-            identities.get(p.pid)?.ppid !== p.ppid,
-        )
-      )
+      const targets = verifiedIdleTargets(tree, verified);
+      if (!targets.length) {
+        timers.set(key, timer);
         continue;
-      attempted.push(...verified);
-      yield* signalVerified([...verified].reverse());
+      }
+      attempted.push(...targets);
+      yield* signalVerified(targets);
     }
     yield* verifyCleanup(monitor, activity, attempted);
   });

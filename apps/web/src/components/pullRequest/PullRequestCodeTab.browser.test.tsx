@@ -364,6 +364,7 @@ it("retains the loaded diff on a failed refresh of the same comparison", async (
   mocks.failRefresh = true;
   await screen.rerender(tab(1));
   await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Refresh failed. Retry" })).toBeVisible();
   mocks.failRefresh = false;
   await screen.rerender(tab(2));
   await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();

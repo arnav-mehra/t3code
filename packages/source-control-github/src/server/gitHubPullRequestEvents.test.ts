@@ -221,7 +221,7 @@ it.effect("supports CLI sign-in and leaves other hosts and refusals to polling",
   }),
 );
 
-it.effect("backs off across PRs when CLI subscription returns invalid data", () =>
+it.effect("backs off only the refused CLI subscription", () =>
   Effect.gen(function* () {
     const cli = fakeRest(subscription, false);
     const spawner = ChildProcessSpawner.make(() => Effect.die("unexpected spawn"));
@@ -240,6 +240,7 @@ it.effect("backs off across PRs when CLI subscription returns invalid data", () 
     );
     assert.equal(yield* Stream.runCount(events(target)), 0);
     assert.equal(yield* Stream.runCount(events({ ...target, number: target.number + 1 })), 0);
-    assert.equal(starts, 1);
+    assert.equal(yield* Stream.runCount(events(target)), 0);
+    assert.equal(starts, 2);
   }),
 );

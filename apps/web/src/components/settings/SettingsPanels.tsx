@@ -2938,7 +2938,7 @@ export function MaintenanceSettingsPanel() {
           serverScoped
           settingKeys={["threadProcessCleanup"]}
           {...setting("thread-process-cleanup")}
-          description={gt`On macOS, stop verified agent commands when a chat is settled, archived or deleted. Use T3_KEEP_ALIVE=1 to keep a command running.`}
+          description={gt`On macOS, stop verified agent commands when a chat is settled, archived or deleted. T3_KEEP_ALIVE=1 skips this cleanup. Closing the provider or terminal can still stop the command.`}
           control={
             <ScopedSwitch
               settingKeys={["threadProcessCleanup"]}
@@ -2955,7 +2955,7 @@ export function MaintenanceSettingsPanel() {
           serverScoped
           settingKeys={["idleDevServerCleanup"]}
           {...setting("idle-dev-server-cleanup")}
-          description={gt`On macOS, stop recognized agent development servers after 30 idle minutes. Start a server with T3_KEEP_ALIVE=1 to keep it running.`}
+          description={gt`On macOS, stop recognized agent development servers after 30 idle minutes. T3_KEEP_ALIVE=1 skips this cleanup. Closing the provider or terminal can still stop the command.`}
           control={
             <ScopedSwitch
               settingKeys={["idleDevServerCleanup"]}

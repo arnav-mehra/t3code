@@ -1098,26 +1098,37 @@ export const make = Effect.gen(function* () {
   const monitor = Option.getOrUndefined(yield* Effect.serviceOption(NativeTelemetryClient));
   const activity = Option.getOrUndefined(yield* Effect.serviceOption(AgentActivity));
   const verificationRuns = yield* FiberSet.make<void>();
-  const cleanup = (event: OrchestrationV2DomainEvent) =>
-    settingsService.getSettings.pipe(
-      Effect.flatMap((settings) =>
-        !settings.threadProcessCleanup
-          ? Effect.void
-          : stopThreadProcesses(
-              event.threadId,
-              DateTime.toEpochMillis(event.occurredAt),
-              roots,
-              monitor,
-              activity?.read,
-              (targets) =>
-                verifyCleanup(monitor, activity, targets).pipe(FiberSet.run(verificationRuns)),
-            ),
-      ),
-      Effect.timeout("3 seconds"),
-      Effect.catchCause((cause) => Effect.logWarning("Thread process cleanup failed", { cause })),
-      FiberSet.run(verificationRuns),
-      Effect.asVoid,
-    );
+  const cleanup = Effect.fn("ThreadSettlementService.cleanup")(
+    function* (event: OrchestrationV2DomainEvent) {
+      if (
+        !roots?.size ||
+        !monitor ||
+        !activity?.read ||
+        !(yield* settingsService.getSettings).threadProcessCleanup
+      )
+        return;
+      // An auto-settled delegate may retain a live session for follow-up.
+      // Its provider-owned helpers must stay available, including plugin MCP servers.
+      if (event.type === "thread.settled") {
+        const { providerSessions } = yield* projections.getThreadRecords(event.threadId, [
+          "providerSessions",
+        ]);
+        if (providerSessions.some((s) => s.status !== "stopped" && s.status !== "error")) return;
+      }
+      yield* stopThreadProcesses(
+        event.threadId,
+        DateTime.toEpochMillis(event.occurredAt),
+        roots,
+        monitor,
+        activity.read,
+        (targets) => verifyCleanup(monitor, activity, targets).pipe(FiberSet.run(verificationRuns)),
+      );
+    },
+    Effect.timeout("3 seconds"),
+    Effect.catchCause((cause) => Effect.logWarning("Thread process cleanup failed", { cause })),
+    FiberSet.run(verificationRuns),
+    Effect.asVoid,
+  );
   const isForegroundItem = makeForegroundWorkTracker();
   const processEvent = (event: OrchestrationV2DomainEvent) => {
     const foreground = isForegroundItem(event);
