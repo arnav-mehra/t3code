@@ -20,6 +20,7 @@ export const SNAP_SHOT_EVENT_CHANNEL = "desktop:snap-shot-event";
 export const WEB_LINK_OPEN_CHANNEL = "desktop:web-link-open";
 export const WEB_LINK_READY_CHANNEL = "desktop:web-link-ready";
 export const QUIT_SHORTCUT_CHANNEL = "desktop:quit-shortcut";
+export const RESTART_DESKTOP_CHANNEL = "desktop:restart-desktop";
 export const BATTERY_STATE_CHANNEL = "desktop:battery-state";
 export const POWER_SOURCE_CHANGED_CHANNEL = "desktop:power-source-changed";
 export const SYSTEM_RESUME_CHANNEL = "desktop:system-resume";

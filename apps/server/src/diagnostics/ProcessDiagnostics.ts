@@ -1,3 +1,6 @@
+import { AgentScope } from "@t3tools/shared/AgentScope";
+import { cleanupTargets } from "../resourceTelemetry/AgentResources.ts";
+import { NativeTelemetryClient } from "../resourceTelemetry/NativeTelemetryClient.ts";
 import type {
   ResourceTelemetryProcessCategory,
   ServerProcessDiagnosticsEntry,
@@ -34,6 +37,7 @@ export class ProcessDiagnostics extends Context.Service<
       readonly pid: number;
       readonly startTimeMs: number;
       readonly signal: ServerProcessSignal;
+      readonly threadId?: string;
       readonly requireIdle?: boolean;
     }) => Effect.Effect<ServerSignalProcessResult>;
   }
@@ -57,6 +61,8 @@ function canSignalCategory(category: ResourceTelemetryProcessCategory): boolean 
 
 /** @public */
 export const make = Effect.fn("makeProcessDiagnostics")(function* () {
+  const roots = Option.getOrUndefined(yield* Effect.serviceOption(AgentScope))?.processes?.roots;
+  const native = Option.getOrUndefined(yield* Effect.serviceOption(NativeTelemetryClient));
   const telemetry = yield* ResourceTelemetry.ResourceTelemetry;
   const refreshedTelemetry = telemetry.refresh.pipe(Effect.catch(() => telemetry.latest));
   const read: ProcessDiagnostics["Service"]["read"] = refreshedTelemetry.pipe(
@@ -123,6 +129,26 @@ export const make = Effect.fn("makeProcessDiagnostics")(function* () {
             `Process ${input.pid} no longer matches the selected process identity.`,
           ),
         };
+      }
+      if (input.threadId !== undefined) {
+        const latest =
+          native && roots ? yield* native.sampleNow.pipe(Effect.orElseSucceed(() => null)) : null;
+        if (
+          !latest ||
+          !roots ||
+          !cleanupTargets(
+            latest.snapshot.processes,
+            roots,
+            input.threadId,
+            latest.snapshot.sampledAtUnixMs,
+          ).some((p) => p.pid === input.pid && p.startTimeMs === input.startTimeMs)
+        )
+          return {
+            pid: input.pid,
+            signal: input.signal,
+            signaled: false,
+            message: Option.some("Thread process ownership could not be verified."),
+          };
       }
       if (input.requireIdle && !selected.cleanupCandidate)
         return {

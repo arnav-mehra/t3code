@@ -135,6 +135,18 @@ export const HostDiskSnapshot = Schema.Struct({
 export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 
 export const ThreadResourceUsage = Schema.Struct({
+  processes: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        pid: NonNegativeInt,
+        startTimeMs: NonNegativeInt,
+        name: Schema.String,
+        cpuPercent: Schema.NullOr(Schema.Number),
+        memoryMiB: Schema.Number,
+        canStop: Schema.Boolean,
+      }),
+    ),
+  ),
   cpuPercent: Schema.NullOr(Schema.Number),
   memoryMiB: Schema.Number,
   processCount: NonNegativeInt,
@@ -589,6 +601,7 @@ export const DesktopTelemetryControlMessage = Schema.Union([
 export type DesktopTelemetryControlMessage = typeof DesktopTelemetryControlMessage.Type;
 
 export const ResourceTelemetryProcess = Schema.Struct({
+  cleanupSurvivor: Schema.optionalKey(Schema.Boolean),
   cleanupCandidate: Schema.optionalKey(Schema.Boolean),
   identity: ResourceTelemetryProcessIdentity,
   ppid: NonNegativeInt,

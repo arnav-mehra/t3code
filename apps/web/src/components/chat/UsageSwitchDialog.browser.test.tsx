@@ -115,3 +115,34 @@ it("ignores a past reset and duplicate accounts", async () => {
   );
   expect(picker()).toBeNull();
 });
+
+it("switches once to a healthy account without resending, respecting fallback priority", async () => {
+  const entries = deriveProviderInstanceEntries([
+    account("Limited", 100),
+    account("Second", 10),
+    other,
+  ]);
+  const select = vi.fn();
+  const view = (usageFailover: "account-first" | "fallback-first") => (
+    <UsageSwitchDialog
+      environmentId="automatic"
+      source={entries[0]!}
+      entries={entries}
+      model="gpt-5-mini"
+      failure={null}
+      select={select}
+      settings={{
+        ...DEFAULT_UNIFIED_SETTINGS,
+        usageFailover,
+        fallbackModelSelection: { instanceId: other.instanceId, model: "claude-haiku-4" },
+      }}
+    />
+  );
+  await using screen = await render(view("account-first"));
+  await vi.waitFor(() => expect(select).toHaveBeenCalledWith("Second", "gpt-5-mini"));
+  await screen.rerender(view("account-first"));
+  expect(select).toHaveBeenCalledTimes(1);
+  await screen.rerender(view("fallback-first"));
+  await vi.waitFor(() => expect(select).toHaveBeenLastCalledWith("Other", "claude-haiku-4"));
+  expect(picker()).toBeNull();
+});

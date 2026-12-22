@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { agentTree } from "./AgentResources.ts";
+import { AgentActivity, verifyCleanup, agentTree } from "./AgentResources.ts";
 import { NativeTelemetryClient } from "./NativeTelemetryClient.ts";
 
 const idleMs = 30 * 60_000;
@@ -97,6 +97,7 @@ export const startIdleDevServers = Effect.fn("startIdleDevServers")(function* (
   active: Effect.Effect<Set<ThreadId>>,
 ) {
   if ((yield* HostProcess.Platform) !== "darwin") return;
+  const activity = Option.getOrUndefined(yield* Effect.serviceOption(AgentActivity));
   const settings = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettingsService));
   const monitor = Option.getOrUndefined(yield* Effect.serviceOption(NativeTelemetryClient));
   const spawner = Option.getOrUndefined(
@@ -129,6 +130,7 @@ export const startIdleDevServers = Effect.fn("startIdleDevServers")(function* (
     )
       return;
     const { snapshot, generation } = yield* monitor.sampleNow;
+    const attempted: ResourceMonitorProcessSample[] = [];
     const groups = devServers(snapshot.processes, roots, yield* active);
     for (const tree of groups) {
       const server = tree[0]!;
@@ -157,16 +159,20 @@ export const startIdleDevServers = Effect.fn("startIdleDevServers")(function* (
         (yield* active).has(ThreadId.make(server.threadMarker))
       )
         continue;
+      attempted.push(...verified);
       yield* Effect.try({
         try: () => process.kill(server.pid, "SIGTERM"),
         catch: () => ({ _tag: "IdleServerSignalFailed" as const }),
       }).pipe(
         Effect.tap(() =>
-          Effect.logInfo("Stopped idle agent development server", { pid: server.pid }),
+          Effect.logInfo("Requested shutdown of idle agent development server", {
+            pid: server.pid,
+          }),
         ),
         Effect.ignore,
       );
     }
+    yield* verifyCleanup(monitor, activity, attempted);
   });
   yield* Effect.sleep("30 seconds").pipe(
     Effect.andThen(poll),

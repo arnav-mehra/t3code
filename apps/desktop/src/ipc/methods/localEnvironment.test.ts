@@ -10,7 +10,11 @@ import * as ElectronApp from "../../electron/ElectronApp.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
-import { getLocalEnvironmentEnabled, setLocalEnvironmentEnabled } from "./localEnvironment.ts";
+import {
+  getLocalEnvironmentEnabled,
+  setLocalEnvironmentEnabled,
+  restartDesktop,
+} from "./localEnvironment.ts";
 
 const layerUnusedLifecycleRuntime = Layer.mergeAll(
   DesktopShutdown.layer,
@@ -27,6 +31,26 @@ const layerUnusedLifecycleRuntime = Layer.mergeAll(
 );
 
 describe("local environment IPC", () => {
+  it.effect(
+    "requests a normal desktop relaunch without changing local environment settings",
+    () => {
+      const reasons: string[] = [];
+      const layer = Layer.mergeAll(
+        layerUnusedLifecycleRuntime,
+        Layer.mock(DesktopLifecycle.DesktopLifecycle, {
+          relaunch: (reason) =>
+            Effect.sync(() => {
+              reasons.push(reason);
+            }),
+        }),
+      );
+      return Effect.gen(function* () {
+        yield* restartDesktop.handler(undefined);
+        assert.deepEqual(reasons, ["user-requested-restart"]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect("relaunches only when the setting changes and keeps other settings", () => {
     const relaunchReasons: Array<string> = [];
     const layer = Layer.mergeAll(

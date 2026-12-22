@@ -375,6 +375,31 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         <>
           {modelRow}
           {fallbackRow}
+          {!isProjectScope && (
+            <SettingsRow
+              devicePreference
+              {...searchableSetting("automatic-failover")}
+              description={gt`When a limit is reached, select another account or your fallback model for the next message. Sending may share chat history. Failed messages are never resent automatically.`}
+              control={
+                <Select
+                  value={clientSettings.usageFailover}
+                  onValueChange={(value) => {
+                    if (value) updateSettings({ usageFailover: value });
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label={gt`Automatic failover`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value="ask">{gt`Always ask`}</SelectItem>
+                    <SelectItem value="account">{gt`Same model only`}</SelectItem>
+                    <SelectItem value="account-first">{gt`Another account first`}</SelectItem>
+                    <SelectItem value="fallback-first">{gt`Fallback model first`}</SelectItem>
+                  </SelectPopup>
+                </Select>
+              }
+            />
+          )}
           <SettingsRow
             serverScoped
             settingKeys={["defaultRuntimeMode"]}

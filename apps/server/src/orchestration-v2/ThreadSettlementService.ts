@@ -1,5 +1,9 @@
 import { AgentScope } from "@t3tools/shared/AgentScope";
-import { AgentActivity, stopThreadProcesses } from "../resourceTelemetry/AgentResources.ts";
+import {
+  AgentActivity,
+  verifyCleanup,
+  stopThreadProcesses,
+} from "../resourceTelemetry/AgentResources.ts";
 import { NativeTelemetryClient } from "../resourceTelemetry/NativeTelemetryClient.ts";
 import {
   backgroundWorkHoldsCompletion,
@@ -1093,6 +1097,7 @@ export const make = Effect.gen(function* () {
   const roots = Option.getOrUndefined(yield* Effect.serviceOption(AgentScope))?.processes?.roots;
   const monitor = Option.getOrUndefined(yield* Effect.serviceOption(NativeTelemetryClient));
   const activity = Option.getOrUndefined(yield* Effect.serviceOption(AgentActivity));
+  const verificationRuns = yield* FiberSet.make<void>();
   const cleanup = (event: OrchestrationV2DomainEvent) =>
     stopThreadProcesses(
       event.threadId,
@@ -1100,6 +1105,7 @@ export const make = Effect.gen(function* () {
       roots,
       monitor,
       activity?.read,
+      (targets) => verifyCleanup(monitor, activity, targets).pipe(FiberSet.run(verificationRuns)),
     ).pipe(
       Effect.timeout("3 seconds"),
       Effect.catchCause((cause) => Effect.logWarning("Thread process cleanup failed", { cause })),

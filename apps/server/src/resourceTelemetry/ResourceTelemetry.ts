@@ -1,4 +1,5 @@
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { processIdentityKey as cleanupKey } from "./Model.ts";
 import { AgentActivity, LeftoverTracker } from "./AgentResources.ts";
 import type {
   DesktopHostTelemetrySnapshot,
@@ -300,16 +301,20 @@ export const make = Effect.fn("resourceTelemetry.resourceTelemetry.make")(functi
           read && processes && Option.isSome(nativeSnapshot)
             ? tracker.update(nativeSnapshot.value, processes.roots, yield* read)
             : undefined;
+        const survivors = Option.getOrUndefined(activity)?.survivors;
         const snapshot: ResourceTelemetrySnapshot = {
           readAt,
           sampleIntervalMs: nativeHealth.sampleIntervalMs,
-          processes: leftovers?.size
-            ? merged.processes.map((p) =>
-                p.category === "server-child" && leftovers.has(p.identity.pid)
-                  ? { ...p, cleanupCandidate: true }
-                  : p,
-              )
-            : merged.processes,
+          processes:
+            leftovers?.size || survivors?.size
+              ? merged.processes.map((p) =>
+                  survivors?.has(cleanupKey(p.identity.pid, p.identity.startTimeMs))
+                    ? { ...p, cleanupSurvivor: true }
+                    : p.category === "server-child" && leftovers?.has(p.identity.pid)
+                      ? { ...p, cleanupCandidate: true }
+                      : p,
+                )
+              : merged.processes,
           groups: merged.groups,
           power: Option.match(desktopSnapshot, {
             onNone: () => unknownPower(readAt),

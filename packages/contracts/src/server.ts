@@ -1019,6 +1019,7 @@ export const ServerProcessResourceHistoryResult = Schema.Struct({
 export type ServerProcessResourceHistoryResult = typeof ServerProcessResourceHistoryResult.Type;
 
 export const ServerSignalProcessInput = Schema.Struct({
+  threadId: Schema.optionalKey(ThreadId),
   requireIdle: Schema.optionalKey(Schema.Boolean),
   pid: PositiveInt,
   startTimeMs: NonNegativeInt,

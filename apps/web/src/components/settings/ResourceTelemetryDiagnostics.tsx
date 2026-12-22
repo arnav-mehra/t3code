@@ -510,7 +510,16 @@ function ProcessTreeName({
       )}
       <span className={cn("size-1.5 rounded-full", categoryDotClass(process.category))} />
       <SharedTooltipTrigger
-        render={<span className="min-w-0 truncate font-medium text-foreground">{name}</span>}
+        render={
+          <span className="min-w-0 truncate font-medium text-foreground">
+            {process.cleanupSurvivor && (
+              <span className="text-warning-foreground">
+                <T>Still running after cleanup</T> ·{" "}
+              </span>
+            )}
+            {name}
+          </span>
+        }
         label={process.command || process.name}
         variant="code"
       />
@@ -563,7 +572,7 @@ function ProcessTable({
   const messages = useMessages();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [review, setReview] = useState(false);
-  const leftovers = processes.filter((p) => p.cleanupCandidate);
+  const leftovers = processes.filter((p) => p.cleanupCandidate || p.cleanupSurvivor);
   const visible = review ? leftovers : visibleResourceTelemetryProcesses(processes, collapsed);
   const toggle = (process: ResourceTelemetryProcess) => {
     const identityKey = processIdentityKey(process);
@@ -587,7 +596,7 @@ function ProcessTable({
           </Button>
           <span>
             <T>
-              These processes belong to threads idle for at least 30 seconds. Check for intentional
+              These processes survived cleanup or belong to idle threads. Check for intentional
               background tasks before stopping them.
             </T>
           </span>
@@ -955,7 +964,7 @@ function ResourceTelemetryDiagnosticsBody({
       setSignalingKeys(next);
     };
 
-    if (signal === "SIGKILL" || process.cleanupCandidate) {
+    if (signal === "SIGKILL" || process.cleanupCandidate || process.cleanupSurvivor) {
       let confirmed = false;
       try {
         confirmed = await ensureLocalApi().dialogs.confirm(

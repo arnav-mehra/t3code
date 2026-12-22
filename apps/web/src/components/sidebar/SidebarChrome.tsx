@@ -1,4 +1,5 @@
 import {
+  RotateCwIcon,
   BatteryIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -10,6 +11,14 @@ import { T, useGT } from "gt-react";
 import { memo, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
+import { Atom } from "effect/reactivity";
+import { isLiveSubagentShell } from "@t3tools/contracts";
+import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import { threadEnvironment } from "../../state/threads";
+import { environmentPresentations } from "../../state/presentation";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { ensureLocalApi } from "../../localApi";
+import { toastManager } from "../ui/toast";
 import { useAtomValue } from "@effect/atom-react";
 import { useClientSettings, useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -53,6 +62,74 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
+const restartBlockers = Atom.make((get) => {
+  const id = get(primaryEnvironmentIdAtom);
+  if (!id || get(environmentPresentations.connectionPhaseAtom(id)) !== "connected") return null;
+  const snapshot = get(threadEnvironment.snapshotAtom(id));
+  return snapshot?.threads.filter(isLiveSubagentShell).length ?? null;
+});
+
+function RestartDesktopButton() {
+  const gt = useGT();
+  const blockers = useAtomValue(restartBlockers);
+  const [pending, setPending] = useState(false);
+  const bridge = window.desktopBridge;
+  if (!bridge?.restartDesktop) return null;
+  const local = bridge.getLocalEnvironmentEnabled();
+  const reason =
+    !local || blockers === 0
+      ? null
+      : blockers === null
+        ? gt`Waiting for local session status`
+        : gt`Restart blocked by active chats (${{ count: blockers }})`;
+  const label = reason ?? gt`Restart T3 Code`;
+  const restart = async () => {
+    if (pending || reason) return;
+    setPending(true);
+    try {
+      if (
+        !(await ensureLocalApi().dialogs.confirm(
+          gt`Restart T3 Code? Save terminal and browser work first. Local background processes may stop.`,
+        ))
+      ) {
+        setPending(false);
+        return;
+      }
+      if (bridge.getLocalEnvironmentEnabled() && appAtomRegistry.get(restartBlockers) !== 0) {
+        toastManager.add({
+          type: "warning",
+          title: gt`Local sessions changed. Check again before restarting.`,
+        });
+        setPending(false);
+        return;
+      }
+      await bridge.restartDesktop?.();
+    } catch {
+      setPending(false);
+      toastManager.add({ type: "error", title: gt`Could not restart T3 Code` });
+    }
+  };
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      side="bottom"
+      render={
+        <Button
+          aria-label={label}
+          aria-disabled={!!reason || pending}
+          className="relative [-webkit-app-region:no-drag]"
+          size="icon-sm"
+          variant="ghost"
+          onClick={restart}
+        />
+      }
+    >
+      <RotateCwIcon />
+      {reason && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-warning" />}
+    </SharedTooltipTrigger>
+  );
+}
+
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
 }: {
@@ -92,6 +169,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
             <div className="hidden items-center md:flex">
               <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
               <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
+              <RestartDesktopButton />
             </div>
           ) : null}
         </div>
@@ -128,7 +206,7 @@ export function SidebarBrandWidthProbe({
     >
       <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
         <SidebarBrandMark onBackdrop={false} />
-        {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
+        {isElectron ? <div className="w-[calc(3*var(--workspace-titlebar-control-size))]" /> : null}
       </div>
     </div>
   );

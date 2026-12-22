@@ -87,3 +87,26 @@ export function usageSwitchOptions(
     })
     .sort((a, b) => b.score - a.score);
 }
+
+export function automaticUsageSwitch(
+  source: ProviderInstanceEntry,
+  model: string,
+  options: ReturnType<typeof usageSwitchOptions>,
+  settings: UnifiedSettings,
+) {
+  const mode = settings.usageFailover;
+  if (!mode || mode === "ask") return;
+  const available = options.filter(
+    ({ entry }) => entry.status === "ready" && entry.snapshot.auth.status === "authenticated",
+  );
+  const account = available.find(
+    (o) => o.entry.driverKind === source.driverKind && o.model.slug === model,
+  );
+  if (mode === "account") return account;
+  const fallback = available.find(
+    (o) =>
+      o.entry.instanceId === settings.fallbackModelSelection?.instanceId &&
+      o.model.slug === settings.fallbackModelSelection.model,
+  );
+  return mode === "fallback-first" ? (fallback ?? account) : (account ?? fallback);
+}

@@ -355,6 +355,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("new thread project provider reasoning effort")],
   },
   {
+    id: "automatic-failover",
+    title: msg("Automatic failover"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("Fallback model"), msg("Usage limit reached")],
+  },
+  {
     id: "fallback-model",
     title: msg("Fallback model"),
     to: "/settings/threads",

@@ -4191,6 +4191,8 @@ export default function ChatView(props: ChatViewProps) {
         (!pendingHandoffSelection ||
           pendingHandoffSelection.instanceId === selectedProviderEntry.instanceId) && (
           <UsageSwitchDialog
+            threadKey={activeThread?.id ?? draftId ?? ""}
+            disabledReason={getModelDisabledReason}
             environmentId={environmentId}
             source={selectedProviderEntry}
             model={activeUsageModel}

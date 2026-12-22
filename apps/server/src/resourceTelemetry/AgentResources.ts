@@ -14,6 +14,7 @@ import type { NativeTelemetryClient } from "./NativeTelemetryClient.ts";
 export class AgentActivity extends Context.Service<
   AgentActivity,
   {
+    survivors?: Set<string>;
     read?: Effect.Effect<ReadonlySet<string>>;
   }
 >()("t3/resourceTelemetry/AgentResources/AgentActivity") {}
@@ -167,6 +168,7 @@ export const stopThreadProcesses = Effect.fn("stopThreadProcesses")(function* (
   roots: Roots | undefined,
   monitor: NativeTelemetryClient["Service"] | undefined,
   active: Effect.Effect<ReadonlySet<string>> | undefined,
+  verify?: (targets: readonly ResourceMonitorProcessSample[]) => Effect.Effect<unknown>,
 ) {
   if (
     !roots?.size ||
@@ -183,6 +185,7 @@ export const stopThreadProcesses = Effect.fn("stopThreadProcesses")(function* (
   if (!initial.size) return;
   const fresh = yield* monitor.sampleNow;
   if (fresh.generation !== first.generation || (yield* active).has(threadId)) return;
+  const attempted = [];
   for (const p of cleanupTargets(fresh.snapshot.processes, roots, threadId, cutoff)) {
     const prior = initial.get(p.pid);
     if (
@@ -192,9 +195,52 @@ export const stopThreadProcesses = Effect.fn("stopThreadProcesses")(function* (
       prior.name !== p.name
     )
       continue;
+    attempted.push(p);
     yield* Effect.try({
       try: () => process.kill(p.pid, "SIGTERM"),
       catch: () => ({ _tag: "ThreadProcessSignalFailed" as const }),
     }).pipe(Effect.ignore);
   }
+  if (attempted.length && verify) yield* verify(attempted);
 });
+
+export function markSurvivors(
+  targets: readonly ResourceMonitorProcessSample[],
+  samples: readonly ResourceMonitorProcessSample[],
+  survivors: Set<string>,
+) {
+  const live = new Map(samples.map((p) => [p.pid, p]));
+  const remaining = [];
+  for (const target of targets) {
+    const current = live.get(target.pid);
+    if (
+      !current ||
+      current.startTimeMs !== target.startTimeMs ||
+      current.name !== target.name ||
+      current.status.toLowerCase() === "zombie"
+    )
+      continue;
+    survivors.add(processIdentityKey(target.pid, target.startTimeMs));
+    remaining.push(target.pid);
+  }
+  while (survivors.size > 512) survivors.delete(survivors.values().next().value!);
+  return remaining;
+}
+
+export const verifyCleanup = Effect.fn("verifyCleanup")(
+  function* (
+    monitor: NativeTelemetryClient["Service"] | undefined,
+    activity: AgentActivity["Service"] | undefined,
+    targets: readonly ResourceMonitorProcessSample[],
+  ) {
+    if (!monitor || !activity || !targets.length) return;
+    yield* Effect.sleep("3 seconds");
+    const { snapshot } = yield* monitor.sampleNow.pipe(Effect.timeout("4 seconds"));
+    const pids = markSurvivors(targets, snapshot.processes, (activity.survivors ??= new Set()));
+    if (pids.length) yield* Effect.logWarning("Processes still running after cleanup", { pids });
+  },
+  (effect) =>
+    effect.pipe(
+      Effect.catch((cause) => Effect.logWarning("Could not verify process cleanup", { cause })),
+    ),
+);

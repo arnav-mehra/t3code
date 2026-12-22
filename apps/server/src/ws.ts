@@ -49,6 +49,7 @@ import {
   type AuthAccessStreamEvent,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
+  AuthDiagnosticsReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   type AuthEnvironmentScope,
@@ -4379,7 +4380,17 @@ const layerWsRpc = (
             }),
           [WS_METHODS.serverGetProcessDiagnostics]: (_input) => processDiagnostics.read,
           [WS_METHODS.serverGetThreadResources]: ({ threadId }) =>
-            hostResources.readThread(threadId),
+            hostResources.readThread(threadId).pipe(
+              Effect.map((usage) =>
+                !usage || currentSession.scopes.includes(AuthDiagnosticsReadScope)
+                  ? usage
+                  : {
+                      cpuPercent: usage.cpuPercent,
+                      memoryMiB: usage.memoryMiB,
+                      processCount: usage.processCount,
+                    },
+              ),
+            ),
           [WS_METHODS.serverGetHostResources]: (_input) => hostResources.read,
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),

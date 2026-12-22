@@ -2,6 +2,7 @@ import type { ResourceMonitorProcessSample, ThreadId } from "@t3tools/contracts"
 import { AgentScope, type AgentProcess } from "@t3tools/shared/AgentScope";
 import * as Effect from "effect/Effect";
 
+import { cleanupTargets } from "./AgentResources.ts";
 import { processIdentityKey } from "./Model.ts";
 import { NativeTelemetryClient, NativeTelemetryUnavailable } from "./NativeTelemetryClient.ts";
 
@@ -54,12 +55,14 @@ export const readThreadUsage = Effect.fn("ThreadResources.readThreadUsage")(func
   threadId: ThreadId,
   seconds: 1 | 10,
   sortBy: "cpu" | "memory",
+  inspector = false,
 ) {
   const monitor = yield* NativeTelemetryClient;
   const { processes } = yield* AgentScope;
   if (!(yield* monitor.capabilities).threadMarkers) {
     return yield* new NativeTelemetryUnavailable({ reason: "Thread markers unavailable" });
   }
+  const stoppable = new Set<number>();
   let latest = new Map<string, Reading>();
   let start = 0;
   let end = 0;
@@ -73,6 +76,15 @@ export const readThreadUsage = Effect.fn("ThreadResources.readThreadUsage")(func
   for (let index = 0; index <= seconds; index++) {
     if (index > 0) yield* Effect.sleep("1 second");
     const { snapshot } = yield* monitor.sampleNow;
+    if (inspector && index === seconds && processes) {
+      for (const p of cleanupTargets(
+        snapshot.processes,
+        processes.roots,
+        threadId,
+        snapshot.sampledAtUnixMs,
+      ))
+        stoppable.add(p.pid);
+    }
     if (index === 0) start = snapshot.sampledAtUnixMs;
     const elapsed = snapshot.sampledAtUnixMs - end;
     if (elapsed <= 0)
@@ -127,6 +139,8 @@ export const readThreadUsage = Effect.fn("ThreadResources.readThreadUsage")(func
     peakMemoryMiB: mib(peakBytes),
     truncated: rows.length > 25,
     processes: rows.slice(0, 25).map(({ sample, cpuPercent, measuredCpuMs, peakBytes }) => ({
+      startTimeMs: sample.startTimeMs,
+      canStop: stoppable.has(sample.pid),
       pid: sample.pid,
       ppid: sample.ppid,
       name: sample.name.slice(0, 128),

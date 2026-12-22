@@ -18,6 +18,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
+import { ThreadResourceInspector } from "./ThreadResourceInspector";
 import { ChevronDownIcon } from "lucide-react";
 import {
   memo,
@@ -456,6 +457,13 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isServerThread && (
+        <ThreadResourceInspector
+          key={activeThreadId}
+          environmentId={activeThreadEnvironmentId}
+          threadId={activeThreadId}
+        />
+      )}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

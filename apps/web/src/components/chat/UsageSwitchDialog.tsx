@@ -5,7 +5,8 @@ import {
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { toastManager } from "../ui/toast";
+import { useEffect, useState } from "react";
 import { useNowAfterDeadlines } from "../../hooks/useDeadline";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { Button } from "../ui/button";
@@ -18,12 +19,14 @@ import {
   DialogFooter,
   DialogPanel,
 } from "../ui/dialog";
-import { usageSwitchOptions } from "./usageSwitch";
+import { automaticUsageSwitch, usageSwitchOptions } from "./usageSwitch";
 
 const dismissed = new Set<string>();
 
 export function UsageSwitchDialog(props: {
   environmentId: string;
+  threadKey?: string;
+  disabledReason?: (id: ProviderInstanceId, model: string) => string | null;
   source: ProviderInstanceEntry;
   model: string;
   entries: readonly ProviderInstanceEntry[];
@@ -46,10 +49,12 @@ export function UsageSwitchDialog(props: {
   if (!limit && (!failure || reset <= now)) return null;
   const key = JSON.stringify([
     props.environmentId,
+    props.threadKey,
+    settings.usageFailover,
     source.instanceId,
     limit?.resetsAt ?? failure?.resetAt ?? failure?.id ?? limit?.id,
   ]);
-  if (dismissed.has(key)) return null;
+
   const options = usageSwitchOptions(
     source,
     model,
@@ -57,11 +62,43 @@ export function UsageSwitchDialog(props: {
     settings,
     now,
     failure?.code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
-  );
+  ).filter((o) => !props.disabledReason?.(o.entry.instanceId, o.model.slug));
+  const auto = automaticUsageSwitch(source, model, options, settings);
+  if (auto) {
+    const notice = JSON.stringify([key, failure?.id, auto.entry.instanceId, auto.model.slug]);
+    return <AutoSelect key={notice} notice={notice} target={auto} select={props.select} />;
+  }
+  if (dismissed.has(key)) return null;
   if (!options.length) return null;
   return (
     <SwitchPrompt key={key} notice={key} source={source} options={options} select={props.select} />
   );
+}
+
+const switched = new Set<string>();
+function AutoSelect({
+  notice,
+  target,
+  select,
+}: {
+  notice: string;
+  target: ReturnType<typeof usageSwitchOptions>[number];
+  select: (id: ProviderInstanceId, model: string) => void;
+}) {
+  const gt = useGT();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Sync a newly exhausted provider with the composer selection once per limit window.
+  useEffect(() => {
+    if (switched.has(notice)) return;
+    if (switched.size >= 256) switched.clear();
+    switched.add(notice);
+    select(target.entry.instanceId, target.model.slug);
+    toastManager.add({
+      type: "info",
+      title: gt`Next message`,
+      description: target.entry.displayName + " · " + target.model.name,
+    });
+  }, [notice, target, select, gt]);
+  return null;
 }
 
 function SwitchPrompt({

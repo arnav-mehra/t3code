@@ -1410,10 +1410,11 @@ const make = Effect.fn("makeHostResources")(function* () {
     Effect.map((latest) => (latest._tag === "Some" ? latest.value : CALM_HOST_PRESSURE)),
   );
   const readThread = (threadId: ThreadId) =>
-    readThreadUsage(threadId, 1, "cpu").pipe(
+    readThreadUsage(threadId, 1, "cpu", true).pipe(
       Effect.provideService(AgentScope.AgentScope, agentScope),
       Effect.provideService(NativeTelemetryClient.NativeTelemetryClient, nativeTelemetry),
-      Effect.map(({ cpuPercent, memoryMiB, processCount }) => ({
+      Effect.map(({ cpuPercent, memoryMiB, processCount, processes }) => ({
+        processes,
         cpuPercent,
         memoryMiB,
         processCount,

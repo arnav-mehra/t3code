@@ -5,7 +5,13 @@ import {
   type ResourceMonitorSnapshotEvent,
 } from "@t3tools/contracts";
 import { describe, it, expect } from "@effect/vitest";
-import { cleanupTargets, agentTree, LeftoverTracker, budgetReason } from "./AgentResources.ts";
+import {
+  markSurvivors,
+  cleanupTargets,
+  agentTree,
+  LeftoverTracker,
+  budgetReason,
+} from "./AgentResources.ts";
 const sample = (
   seconds: number,
   overrides: Partial<ResourceMonitorProcessSample> = {},
@@ -156,4 +162,16 @@ it("limits lifecycle cleanup to the closing thread's verified commands", () => {
     child(209, { ppid: 208, threadMarker: "other" }),
   ];
   expect(cleanupTargets(rows, roots, "thread", 10).map((p) => p.pid)).toEqual([201, 200]);
+});
+
+it("flags only surviving process identities, ignoring exited, reused and zombie PIDs", () => {
+  const targets = [1, 2, 3, 4].map((pid) => sample(1, { pid }));
+  const survivors = new Set<string>();
+  const observed = [
+    sample(2, { pid: 1 }),
+    sample(2, { pid: 2, startTimeMs: 20 }),
+    sample(2, { pid: 3, status: "Zombie" }),
+  ];
+  expect(markSurvivors(targets, observed, survivors)).toEqual([1]);
+  expect(survivors.size).toBe(1);
 });
