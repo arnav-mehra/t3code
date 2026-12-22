@@ -642,6 +642,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(isElectron && settings.keepAwakeWhileOpen ? [gt`Keep awake while T3 Code is open`] : []),
     ...(Object.values(settings.subagentRoutes ?? {}).some(Boolean) ? [gt`Subagent routing`] : []),
+    ...(settings.idleDevServerCleanup !== DEFAULT_UNIFIED_SETTINGS.idleDevServerCleanup
+      ? [gt`Stop idle development servers`]
+      : []),
     ...(settings.agentBudgetsEnabled !== DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled
       ? [gt`Agent resource budgets`]
       : []),
@@ -805,6 +808,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       subagentRoutes: Object.fromEntries(
         OrchestratorMcpTaskRole.literals.map((role) => [role, null]),
       ),
+      idleDevServerCleanup: DEFAULT_UNIFIED_SETTINGS.idleDevServerCleanup,
       agentBudgetsEnabled: DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled,
       agentMaxTurns: DEFAULT_UNIFIED_SETTINGS.agentMaxTurns,
       agentCpuBudget: DEFAULT_UNIFIED_SETTINGS.agentCpuBudget,
@@ -2866,6 +2870,23 @@ export function MaintenanceSettingsPanel() {
 
       <SettingsSection id="background" title={gt`Background activity`}>
         <BackgroundActivitySettingsRow />
+        <SettingsRow
+          serverScoped
+          settingKeys={["idleDevServerCleanup"]}
+          {...setting("idle-dev-server-cleanup")}
+          description={gt`On macOS, stop recognized agent development servers after 30 idle minutes. Start a server with T3_KEEP_ALIVE=1 to keep it running.`}
+          control={
+            <ScopedSwitch
+              settingKeys={["idleDevServerCleanup"]}
+              checked={settings.idleDevServerCleanup}
+              disabled={!hasServerTargets}
+              onCheckedChange={(checked) =>
+                updateSettings({ idleDevServerCleanup: Boolean(checked) })
+              }
+              aria-label={gt`Stop idle development servers`}
+            />
+          }
+        />
         <SettingsRow
           serverScoped
           settingKeys={["agentBudgetsEnabled"]}

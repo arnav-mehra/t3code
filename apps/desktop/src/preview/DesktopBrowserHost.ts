@@ -1,3 +1,4 @@
+import { idleGuest } from "./IdleGuest.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Names download files on the shared disk.
 /** The manager owns the single debugger attachment; the relay shares it. */
 import {
@@ -274,6 +275,7 @@ export const make = Effect.gen(function* () {
   const agentTurns = new Set<string>();
   // Kept apart from attachment: the renderer can show a webview before its debugger attaches,
   // and the server forgets `shown` on detach, for example while DevTools holds the debugger.
+  const sleepers = new Map<string, ReturnType<typeof idleGuest>>();
   const shownTabs = new Map<string, boolean>();
   const isShown = (key: DesktopBrowserTabKey) => shownTabs.get(keyOf(key)) === true;
   const drawnTabs = new Set<string>();
@@ -409,6 +411,7 @@ export const make = Effect.gen(function* () {
         tab.waitingScreenshots.some((waiting) => waiting.live()));
     if (tab.painting === active) return;
     tab.painting = active;
+    sleepers.get(keyOf(tab.key))?.reset();
     runFork(PubSub.publish(painting, { key: tab.key, active }));
   };
 
@@ -850,6 +853,8 @@ export const make = Effect.gen(function* () {
     const id = keyOf(key);
     const tab = tabs.get(id);
     if (!tab) return;
+    sleepers.get(id)?.dispose();
+    sleepers.delete(id);
     tabs.delete(id);
     const announced = tab.stopWaiting === null;
     tab.stopWaiting?.();
@@ -967,6 +972,21 @@ export const make = Effect.gen(function* () {
       stopWaiting: null,
     };
     tabs.set(id, tab);
+    const sleeper = idleGuest(
+      debuggee.webContents,
+      () =>
+        shownTabs.get(id) !== false ||
+        agentTurns.has(key.threadId) ||
+        tab.painting ||
+        tab.viewerSize !== null ||
+        tab.focusPending.size > 0 ||
+        tab.pendingDownloadGuid !== null ||
+        tab.downloadCompletions.size > 0 ||
+        tab.screenshotTurn !== null ||
+        drawnTabs.has(id),
+    );
+    sleepers.set(id, sleeper);
+    sleeper.reset();
     debuggee.debugger.on("message", tab.onMessage);
     debuggee.webContents.on("did-navigate", tab.onNewDocument);
     debuggee.webContents.on("will-prevent-unload", tab.onPreventUnload);
@@ -1019,10 +1039,12 @@ export const make = Effect.gen(function* () {
     const id = keyOf(key);
     if (shown === undefined) {
       shownTabs.delete(id);
+      sleepers.get(id)?.reset();
       return;
     }
     if (shownTabs.get(id) === shown) return;
     shownTabs.set(id, shown);
+    sleepers.get(id)?.reset();
     if (tabs.get(id)?.stopWaiting === null) emit({ type: "shown", ...key, shown });
   };
 
@@ -1030,9 +1052,11 @@ export const make = Effect.gen(function* () {
     const id = keyOf(key);
     if (!drawn) {
       drawnTabs.delete(id);
+      sleepers.get(id)?.reset();
       return;
     }
     drawnTabs.add(id);
+    sleepers.get(id)?.reset();
     for (const done of drawWaiters.get(id) ?? []) done();
     drawWaiters.delete(id);
   };
@@ -1048,10 +1072,13 @@ export const make = Effect.gen(function* () {
       if (command.value.type === "turn") {
         if (command.value.active) agentTurns.add(command.value.threadId);
         else endAgentTurn(command.value.threadId);
+        for (const [id, tab] of tabs)
+          if (tab.key.threadId === command.value.threadId) sleepers.get(id)?.reset();
         return;
       }
       const tab = tabs.get(keyOf(command.value));
       if (!tab) return;
+      sleepers.get(keyOf(tab.key))?.reset();
       if (command.value.type === "pointer") {
         const { threadId, tabId, phase, x, y } = command.value;
         runFork(PubSub.publish(pointers, { key: { threadId, tabId }, phase, x, y }));
@@ -1063,6 +1090,7 @@ export const make = Effect.gen(function* () {
       }
       if (command.value.type === "viewerSize") {
         setViewerSize(tab, command.value.size);
+        sleepers.get(keyOf(tab.key))?.reset();
         return;
       }
       if (AGENT_INPUT_COMMAND.test(command.value.message)) tab.agentInputAt = performance.now();
@@ -1082,6 +1110,7 @@ export const make = Effect.gen(function* () {
   const announceAll = Effect.suspend(() => {
     // A new backend: the old one's turns ended without telling us.
     agentTurns.clear();
+    for (const sleeper of sleepers.values()) sleeper.reset();
     return Effect.forEach(
       [...tabs.values()],
       (tab) => {

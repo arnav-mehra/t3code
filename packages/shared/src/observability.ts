@@ -601,6 +601,38 @@ function redactExitCredentials(exit: Exit.Exit<unknown, unknown>): Exit.Exit<unk
   return cause === exit.cause ? exit : ExitRuntime.failCause(cause);
 }
 
+// Sample fast, successful background lookups in local traces only. Debug tracing retains them.
+const routineLookups = new Set([
+  "SourceControlHost.resolveSecrets",
+  "GitHubCredentials.saved",
+  "GitHubCredentials.get",
+  "SourceControlDrivers.get",
+  "GitHubRest.appCredential",
+  "GitHubRest.credential",
+  "GitHubAppSignIn.token",
+  "resourceTelemetry.desktopTelemetryReceiver.writeAllToFileDescriptor",
+  "PullRequestService.resolveRemoteHost",
+  "PullRequestService.resolveRemoteHosts",
+  "PullRequestService.readWorkspaceProjects",
+  "PullRequestProviderRegistry.get",
+  "GitHubSourceControlProvider.resolveRemoteWebHost",
+  "SourceControlRateLimit.check",
+  "SourceControlRateLimit.recordSuccess",
+  "ProjectionStore.readShellRows",
+  "ProjectionStore.pendingBackgroundDataByThreadId",
+  "ProjectionStore.decodeShells",
+  "ProjectionStore.shellForkCounts",
+  "ProjectStoreV2.getShell",
+  "ProjectService.getShell",
+  "SqliteClient.withAtomicBatches",
+  "ClaudeAgentSdkQueryRunner.trackDescendants",
+  "OrchestratorV2.getThreadShell",
+  "VcsProjectConfig.findConfigPath",
+  "VcsProjectConfig.resolveKind",
+  "VcsDriverRegistry.detect",
+  "GitWorkflowService.detectGitRepositoryForStatus",
+]);
+
 export { routineSpan } from "./routineSpan.ts";
 
 /** Runs real work that a routine context (such as the workflow engine) calls without the routine marker. */
@@ -686,7 +718,8 @@ class LocalFileSpan implements Tracer.Span {
   private isDroppableRoutine(endTime: bigint, exit: Exit.Exit<unknown, unknown>): boolean {
     return (
       (this.attributes.get("db.system.name") === "sqlite" ||
-        this.attributes.get(ROUTINE_ATTRIBUTE) === true) &&
+        this.attributes.get(ROUTINE_ATTRIBUTE) === true ||
+        routineLookups.has(this.name)) &&
       ExitRuntime.isSuccess(exit) &&
       this.events.length === 0 &&
       endTime - this.status.startTime < SLOW_ROUTINE_SPAN_NANOS &&

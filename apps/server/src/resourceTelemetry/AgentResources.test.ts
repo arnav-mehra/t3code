@@ -1,3 +1,4 @@
+import { devServers, idleListeners, IdleServerTimer } from "./IdleDevServers.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   type ResourceMonitorProcessSample,
@@ -85,5 +86,48 @@ describe("agent resources", () => {
     expect(budgetReason(settings, 2, 0, 0)).toContain("concurrency");
     expect(budgetReason(settings, 1, 600, 0)).toContain("CPU");
     expect(budgetReason(settings, 1, 0, 8192)).toContain("memory");
+  });
+});
+
+describe("idle development server safeguards", () => {
+  it("only selects marked servers under agent roots outside active turns", () => {
+    const server = sample(1, { pid: 200, ppid: 123, devServer: true, threadMarker: "t" });
+    const child = sample(1, { pid: 201, ppid: 200, devServer: true, threadMarker: "t" });
+    const samples = [sample(1), server, child];
+    expect(devServers(samples, roots, new Set())).toEqual([[server, child]]);
+    const wrapper = sample(1, { pid: 200, ppid: 123, devServer: true });
+    expect(devServers([sample(1), wrapper, child], roots, new Set())).toEqual([[server, child]]);
+    expect(devServers([sample(1), wrapper, child], roots, new Set(["t"]))).toEqual([]);
+    expect(
+      devServers([sample(1), server, { ...child, threadMarker: "other" }], roots, new Set()),
+    ).toEqual([]);
+    expect(devServers(samples, roots, new Set(["t"]))).toEqual([]);
+    expect(devServers(samples, new Map(), new Set())).toEqual([]);
+    expect(
+      devServers(
+        [sample(1), sample(1, { pid: 200, ppid: 123, devServer: true })],
+        roots,
+        new Set(),
+      ),
+    ).toEqual([]);
+  });
+  it("distinguishes inbound clients from outbound database connections", () => {
+    const listen = "p123\nf9\nn*:3000\nTST=LISTEN\n";
+    expect(idleListeners(listen + "f12\nn127.0.0.1:54321->127.0.0.1:5432\nTST=ESTABLISHED\n")).toBe(
+      "3000",
+    );
+    expect(idleListeners(listen + "f12\nn[::1]:3000->[::1]:54321\nTST=ESTABLISHED\n")).toBeNull();
+    expect(idleListeners("")).toBeNull();
+  });
+  it("requires 30 continuous idle minutes and resets on work, restart or sleep", () => {
+    const timer = new IdleServerTimer();
+    const read = (t: number, cpuTimeMs = 0, startTimeMs = 1) =>
+      timer.ready(t * 1000, [sample(t, { cpuTimeMs, startTimeMs })], "3000");
+    for (let i = 0; i < 1800; i += 30) expect(read(i)).toBe(false);
+    expect(read(1800)).toBe(true);
+    expect(read(1830, 2000)).toBe(false);
+    for (let i = 1860; i < 3630; i += 30) read(i, 2000);
+    expect(read(3630, 2000, 2)).toBe(false);
+    expect(read(7200, 2000, 2)).toBe(false);
   });
 });

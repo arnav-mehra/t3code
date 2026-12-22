@@ -1,4 +1,6 @@
 {
+  "73686f9014c432eb": "Zatrzymuj bezczynne serwery deweloperskie",
+  "9d1205f44eac4e15": "W macOS zatrzymuj wykryte serwery deweloperskie agentów po 30 minutach bezczynności. Uruchom serwer z T3_KEEP_ALIVE=1, aby działał bez przerwy.",
   "de6dd5daeba4bedb": "Wybór modeli podagentów",
   "04c4668e3e050d7b": "Wybierz model dla każdego delegowanego zadania. Nieprzypisane role dziedziczą model nadrzędny. Jawnie wskazany dostawca lub model ma pierwszeństwo.",
   "0c70ebf758b7d37a": "Dziedzicz model nadrzędny",

@@ -1,4 +1,6 @@
 {
+  "73686f9014c432eb": "Detener servidores de desarrollo inactivos",
+  "9d1205f44eac4e15": "En macOS, detén los servidores de desarrollo de agentes detectados tras 30 minutos de inactividad. Inicia un servidor con T3_KEEP_ALIVE=1 para mantenerlo activo.",
   "de6dd5daeba4bedb": "Asignación de subagentes",
   "04c4668e3e050d7b": "Elige un modelo para cada tarea delegada. Los roles sin asignar heredan el modelo del agente principal. Si indicas un proveedor o modelo, tendrá prioridad.",
   "0c70ebf758b7d37a": "Heredar el modelo principal",

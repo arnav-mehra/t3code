@@ -1,3 +1,4 @@
+import { startIdleDevServers } from "../resourceTelemetry/IdleDevServers.ts";
 import { AgentActivity, checkBudget } from "../resourceTelemetry/AgentResources.ts";
 import { NativeTelemetryClient } from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -2505,6 +2506,7 @@ export const layerWithOptions = (
           }),
         );
       }
+      yield* startIdleDevServers(activeThreads);
       yield* startProcessWarnings(activeThreads, (threadId, text) =>
         Effect.gen(function* () {
           const { runs, providerThreads, providerTurns } = yield* projectionStore.getThreadRecords(

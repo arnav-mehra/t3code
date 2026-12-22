@@ -1,4 +1,6 @@
 {
+  "73686f9014c432eb": "Stoppa inaktiva utvecklingsservrar",
+  "9d1205f44eac4e15": "På macOS stoppas identifierade utvecklingsservrar för agenter efter 30 minuters inaktivitet. Starta en server med T3_KEEP_ALIVE=1 för att hålla den igång.",
   "de6dd5daeba4bedb": "Modellval för underagenter",
   "04c4668e3e050d7b": "Välj en modell per delegerad uppgift. Roller utan eget val ärver den överordnade modellen. En uttryckligen vald leverantör eller modell har företräde.",
   "0c70ebf758b7d37a": "Ärv överordnad modell",

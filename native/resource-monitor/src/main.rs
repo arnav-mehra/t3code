@@ -181,6 +181,8 @@ struct ProcessSample {
     electron_role: Option<ElectronRole>,
     #[serde(skip_serializing_if = "Option::is_none")]
     thread_marker: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dev_server: Option<bool>,
     status: String,
     cpu_percent: f32,
     cpu_time_ms: u64,
@@ -816,9 +818,12 @@ impl Collector {
                     ppid: process.parent().map(Pid::as_u32).unwrap_or(0),
                     start_time_ms: process.start_time().saturating_mul(1_000),
                     run_time_ms: process.run_time().saturating_mul(1_000),
-                    name,
                     command,
                     electron_role,
+                    dev_server: (is_dev_server(&name, details.cmd())
+                        && !details.environ().iter().any(|v| v == "T3_KEEP_ALIVE=1"))
+                    .then_some(true),
+                    name,
                     thread_marker: details.environ().iter().find_map(|entry| {
                         let value = entry.to_str()?.strip_prefix("T3CODE_THREAD_ID=")?;
                         (!value.is_empty() && value.len() <= 1024).then(|| value.to_owned())
@@ -936,6 +941,32 @@ fn process_refresh_kind() -> ProcessRefreshKind {
         .with_disk_usage()
         .with_cmd(UpdateKind::Always)
         .without_tasks()
+}
+
+// Report a classification only. Never send argv or environment values to the server.
+fn is_dev_server(name: &str, args: &[std::ffi::OsString]) -> bool {
+    let Some(script) = args.get(1).and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let mode = args.get(2).and_then(|s| s.to_str());
+    match name {
+        "bash" | "sh" => {
+            script.ends_with("/bin/dev-app")
+                && args.iter().any(|a| a == "--one-terminal")
+                && args.iter().any(|a| a == "env=development")
+        }
+        "node" | "bun" => {
+            (script.ends_with("/vite/bin/vite.js") || script.ends_with("/.bin/vite"))
+                && mode.is_none_or(|m| m.starts_with('-') || m == "serve" || m == "dev")
+                || (script.ends_with("/next/dist/bin/next") || script.ends_with("/.bin/next"))
+                    && mode == Some("dev")
+        }
+        n if n.starts_with("python") => {
+            (script.ends_with("/uvicorn") || (script == "-m" && mode == Some("uvicorn")))
+                && args.iter().any(|a| a == "--reload")
+        }
+        _ => false,
+    }
 }
 
 fn script_provider(name: &str, args: &[std::ffi::OsString]) -> Option<&'static str> {
@@ -1823,6 +1854,7 @@ mod tests {
             command,
             electron_role: None,
             thread_marker: None,
+            dev_server: None,
             status: "Run".to_owned(),
             cpu_percent: 0.0,
             cpu_time_ms: 0,
@@ -1969,6 +2001,28 @@ mod tests {
         assert!(refresh_kind.cpu());
         assert!(refresh_kind.memory());
         assert!(refresh_kind.disk_usage());
+    }
+
+    #[test]
+    fn recognizes_only_dev_launchers() {
+        let matches = |cmd: &str| {
+            let args = cmd
+                .split_whitespace()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>();
+            is_dev_server(args[0].to_str().unwrap(), &args)
+        };
+        assert!(matches(
+            "bash ./server/bin/dev-app env=development --one-terminal"
+        ));
+        assert!(!matches(
+            "bash ./server/bin/dev-app env=production --one-terminal"
+        ));
+        assert!(matches("node /x/.bin/next dev"));
+        assert!(!matches("node /x/.bin/next start"));
+        assert!(!matches("node /x/vite/bin/vite.js build"));
+        assert!(!matches("python -m uvicorn api:app"));
+        assert!(matches("python -m uvicorn api:app --reload"));
     }
 
     #[test]

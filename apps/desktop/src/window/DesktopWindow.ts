@@ -1,3 +1,4 @@
+import { idleGuest } from "../preview/IdleGuest.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -856,7 +857,21 @@ export const make = Effect.gen(function* () {
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents, true);
       if (contents.session === Electron.session.fromPartition(DOT_PARTITION)) {
+        const dot = idleGuest(
+          contents,
+          () => {
+            const url = URL.parse(window.webContents.getURL());
+            return !url || (url.hash.slice(1) || url.pathname).split("?")[0] === "/dot";
+          },
+          true,
+        );
+        window.webContents.on("did-navigate-in-page", dot.reset);
+        contents.once("destroyed", () => {
+          window.webContents.off("did-navigate-in-page", dot.reset);
+          dot.dispose();
+        });
         contents.on("dom-ready", () => {
+          dot.reset();
           if (URL.parse(contents.getURL())?.origin !== "https://chatgpt.com") return;
           void contents.insertCSS(DOT_CHAT_CSS, { cssOrigin: "user" }).catch(() => {
             // A redirect can replace the document before the stylesheet is installed.
