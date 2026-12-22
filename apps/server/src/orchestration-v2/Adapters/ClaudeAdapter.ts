@@ -3209,7 +3209,10 @@ function claudeUserMcpServers(
             type: "stdio" as const,
             command: server.transport.command,
             args: [...server.transport.args],
-            env: mcpServerVariableRecord(server.transport.env),
+            env: {
+              ...mcpServerVariableRecord(server.transport.env),
+              [PortScanner.AGENT_MCP_SERVER_ENV]: "1",
+            },
           }
         : claudeHttpMcpServer(server.transport),
     ]),

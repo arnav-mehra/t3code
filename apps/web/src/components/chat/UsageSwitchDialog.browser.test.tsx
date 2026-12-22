@@ -123,14 +123,16 @@ it("switches once to a healthy account without resending, respecting fallback pr
     other,
   ]);
   const select = vi.fn();
+  const manual = vi.fn();
   const view = (usageFailover: "account-first" | "fallback-first") => (
     <UsageSwitchDialog
       environmentId="automatic"
+      autoSelect={select}
       source={entries[0]!}
       entries={entries}
       model="gpt-5-mini"
       failure={null}
-      select={select}
+      select={manual}
       settings={{
         ...DEFAULT_UNIFIED_SETTINGS,
         usageFailover,
@@ -142,7 +144,29 @@ it("switches once to a healthy account without resending, respecting fallback pr
   await vi.waitFor(() => expect(select).toHaveBeenCalledWith("Second", "gpt-5-mini"));
   await screen.rerender(view("account-first"));
   expect(select).toHaveBeenCalledTimes(1);
+  expect(manual).not.toHaveBeenCalled();
   await screen.rerender(view("fallback-first"));
   await vi.waitFor(() => expect(select).toHaveBeenLastCalledWith("Other", "claude-haiku-4"));
   expect(picker()).toBeNull();
+});
+
+it("dismisses an exhausted subscription across chats for the same limit window", async () => {
+  const entries = deriveProviderInstanceEntries([account("Limited", 100), account("Other", 10)]);
+  const view = (threadKey: string) => (
+    <UsageSwitchDialog
+      environmentId="shared-dismissal"
+      threadKey={threadKey}
+      source={entries[0]!}
+      entries={entries}
+      model="gpt-5-mini"
+      settings={DEFAULT_UNIFIED_SETTINGS}
+      failure={null}
+      select={vi.fn()}
+    />
+  );
+  await using screen = await render(view("one"));
+  await vi.waitFor(() => expect(picker()).toBeTruthy());
+  await act(() => button("Not now").click());
+  await screen.rerender(view("two"));
+  await vi.waitFor(() => expect(picker()).toBeNull());
 });

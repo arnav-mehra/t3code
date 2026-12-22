@@ -33,6 +33,7 @@ export function UsageSwitchDialog(props: {
   settings: UnifiedSettings;
   failure: { id: string; resetAt: string | null; code: string | null } | null;
   select: (id: ProviderInstanceId, model: string) => void;
+  autoSelect?: (id: ProviderInstanceId, model: string) => void;
 }) {
   const { source, model, entries, settings, failure } = props;
   const reset = Date.parse(failure?.resetAt ?? "");
@@ -49,7 +50,6 @@ export function UsageSwitchDialog(props: {
   if (!limit && (!failure || reset <= now)) return null;
   const key = JSON.stringify([
     props.environmentId,
-    props.threadKey,
     settings.usageFailover,
     source.instanceId,
     limit?.resetsAt ?? failure?.resetAt ?? failure?.id ?? limit?.id,
@@ -65,8 +65,21 @@ export function UsageSwitchDialog(props: {
   ).filter((o) => !props.disabledReason?.(o.entry.instanceId, o.model.slug));
   const auto = automaticUsageSwitch(source, model, options, settings);
   if (auto) {
-    const notice = JSON.stringify([key, failure?.id, auto.entry.instanceId, auto.model.slug]);
-    return <AutoSelect key={notice} notice={notice} target={auto} select={props.select} />;
+    const notice = JSON.stringify([
+      key,
+      props.threadKey,
+      failure?.id,
+      auto.entry.instanceId,
+      auto.model.slug,
+    ]);
+    return (
+      <AutoSelect
+        key={notice}
+        notice={notice}
+        target={auto}
+        select={props.autoSelect ?? props.select}
+      />
+    );
   }
   if (dismissed.has(key)) return null;
   if (!options.length) return null;

@@ -68,6 +68,7 @@
     "hideTaggedThreads": { "value": false, "locked": true },
     "idleCompaction": { "value": "off", "locked": true },
     "subagentRoutes": { "value": {}, "locked": true },
+    "threadProcessCleanup": { "value": true, "locked": true },
     "idleDevServerCleanup": { "value": true, "locked": true },
     "agentBudgetsEnabled": { "value": false, "locked": true },
     "agentMaxTurns": { "value": 6, "locked": true },

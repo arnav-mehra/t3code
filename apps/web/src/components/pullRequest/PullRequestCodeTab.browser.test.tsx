@@ -140,6 +140,7 @@ const mocks = vi.hoisted(() => ({
   whitespaceOnly: false,
   withLeadingSpaceFile: false,
   refreshed: false,
+  failRefresh: false,
   diffCommits: [] as Array<string | undefined>,
   viewedPaths: null as ReadonlySet<string> | null,
   viewedListeners: new Set<() => void>(),
@@ -201,7 +202,7 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
         input: { cursor?: string; commit?: string; cacheRevision?: string };
       }) => {
         mocks.diffCommits.push(input.commit);
-        if (input.cacheRevision === "failed") return diffAtoms.failed;
+        if (mocks.failRefresh || input.cacheRevision === "failed") return diffAtoms.failed;
         if (mocks.context) return diffAtoms.contextAtom(mocks.context);
         if (mocks.paged) return pagedDiffAtom(mocks.shortPages)(input.cursor ?? "first");
         if (mocks.onlyTestFiles) return onlyTestFilesDiffAtom;
@@ -280,6 +281,7 @@ function setup({ paged }: { paged: boolean }) {
   mocks.whitespaceOnly = false;
   mocks.withLeadingSpaceFile = false;
   mocks.refreshed = false;
+  mocks.failRefresh = false;
   mocks.diffCommits = [];
   mocks.viewedPaths = null;
   mocks.viewedListeners.clear();
@@ -351,6 +353,20 @@ it("skips unchanged polls, hides a failed comparison and recovers on a new base"
   await expect.element(screen.getByText("early-0.ts", { exact: true })).not.toBeInTheDocument();
   await screen.rerender(code(2, "new-base:head"));
   await expect.element(screen.getByText("4 files", { exact: true })).toBeVisible();
+});
+
+it("retains the loaded diff on a failed refresh of the same comparison", async () => {
+  const { tab } = setup({ paged: false });
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[900px]";
+  await using screen = await render(tab(0), { container });
+  await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
+  mocks.failRefresh = true;
+  await screen.rerender(tab(1));
+  await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
+  mocks.failRefresh = false;
+  await screen.rerender(tab(2));
+  await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
 });
 
 it("keeps the diff after a refresh that brings back the same page", async () => {

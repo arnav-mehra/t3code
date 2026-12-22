@@ -4209,6 +4209,9 @@ export default function ChatView(props: ChatViewProps) {
                 : null
             }
             select={onProviderModelSelectStable}
+            autoSelect={(id, model) =>
+              onProviderModelSelectStable(id, model, { automatic: true, focusComposer: false })
+            }
           />
         )}
       {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}

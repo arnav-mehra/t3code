@@ -151,6 +151,7 @@ export const make = Effect.gen(function* () {
   const cliTransport = (
     cli: ChildProcessSpawner.ChildProcessSpawner["Service"],
     token: Redacted.Redacted<string>,
+    fingerprint: string,
   ) => {
     const api = (...args: string[]) =>
       ChildProcess.make("gh", ["api", "--hostname", "github.com", ...args], {
@@ -160,8 +161,11 @@ export const make = Effect.gen(function* () {
         env: { GH_TOKEN: token, GH_DEBUG: "", GH_PROMPT_DISABLED: "1", GH_PAGER: "cat" },
       });
     return {
-      subscribe: (target: PullRequestEventsInput) =>
-        cli
+      subscribe: Effect.fnUntraced(function* (target: PullRequestEventsInput) {
+        const key = target.host + "\n" + fingerprint;
+        const now = yield* Clock.currentTimeMillis;
+        if ((pausedUntil.get(key) ?? 0) > now) return Option.none<typeof Subscription.Type>();
+        const result = yield* cli
           .string(
             api(
               "event-subscriptions",
@@ -178,7 +182,11 @@ export const make = Effect.gen(function* () {
               ),
             ),
             Effect.orElseSucceed(() => Option.none<typeof Subscription.Type>()),
-          ),
+          );
+        // gh doesn't reliably expose the HTTP status. Back off on refusal or invalid data.
+        if (Option.isNone(result)) pausedUntil.set(key, now + Duration.toMillis(LIMIT_PAUSE));
+        return result;
+      }),
       unsubscribe: (id: string | number) =>
         cli
           .exitCode(api("-X", "DELETE", `event-subscriptions/${encodeURIComponent(String(id))}`))
@@ -351,10 +359,10 @@ export const make = Effect.gen(function* () {
     };
     return Stream.unwrap(
       rest.credential(target.host, { repository: target.repository }).pipe(
-        Effect.map(({ source, token }) => {
+        Effect.map(({ source, token, fingerprint }) => {
           if (source === "app") return open();
           if (source === "gh" && Option.isSome(spawner))
-            return open(cliTransport(spawner.value, token));
+            return open(cliTransport(spawner.value, token, fingerprint));
           return Stream.empty;
         }),
         Effect.orElseSucceed(() => Stream.empty),

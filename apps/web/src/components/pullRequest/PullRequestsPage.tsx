@@ -1313,7 +1313,7 @@ export function PullRequestsPage() {
       );
     }
     for (const key of feedKeys) {
-      if (feeds.size >= 20) break;
+      if (feeds.size >= 2) break;
       const entry = entriesByStatsKey.get(key);
       if (!entry || entry.host !== "github.com" || entry.state !== "open" || feeds.has(key))
         continue;

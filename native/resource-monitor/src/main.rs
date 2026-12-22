@@ -817,6 +817,10 @@ impl Collector {
                     .map_or_else(|| name.clone(), str::to_owned);
                 let electron_role = electron_role(details.cmd());
 
+                let protected = details
+                    .environ()
+                    .iter()
+                    .any(|v| v == "T3_KEEP_ALIVE=1" || v == "T3CODE_MCP_SERVER=1");
                 Some(ProcessSample {
                     pid,
                     ppid: process.parent().map(Pid::as_u32).unwrap_or(0),
@@ -824,9 +828,7 @@ impl Collector {
                     run_time_ms: process.run_time().saturating_mul(1_000),
                     command,
                     electron_role,
-                    cleanup_allowed: (!details.environ().is_empty()
-                        && !details.environ().iter().any(|v| v == "T3_KEEP_ALIVE=1"))
-                    .then_some(true),
+                    cleanup_allowed: (!details.environ().is_empty()).then_some(!protected),
                     codex_shell: details
                         .environ()
                         .iter()
@@ -837,9 +839,7 @@ impl Collector {
                             })
                         })
                         .then_some(true),
-                    dev_server: (is_dev_server(&name, details.cmd())
-                        && !details.environ().iter().any(|v| v == "T3_KEEP_ALIVE=1"))
-                    .then_some(true),
+                    dev_server: (is_dev_server(&name, details.cmd()) && !protected).then_some(true),
                     name,
                     thread_marker: details.environ().iter().find_map(|entry| {
                         let value = entry.to_str()?.strip_prefix("T3CODE_THREAD_ID=")?;

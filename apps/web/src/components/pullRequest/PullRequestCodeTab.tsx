@@ -2095,7 +2095,7 @@ function PullRequestCodeTab({
     return withToolbar(diffLoading);
   }
 
-  if (diffQuery.error && (cursor === null || loadedSlices.length === 0)) {
+  if (diffQuery.error && loadedSlices.length === 0) {
     return withToolbar(
       <PullRequestDiffUnavailableState
         error={diffQuery.error}

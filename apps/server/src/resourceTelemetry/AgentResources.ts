@@ -122,6 +122,14 @@ export const checkBudget = Effect.fn("checkBudget")(function* (
 
 // Require explicit ownership. A shared provider's MCP helpers can inherit the T3
 // marker too, but only Codex command shells also carry CODEX_THREAD_ID.
+export function protectedBranches(tree: ReturnType<typeof agentTree>) {
+  const protectedPids = new Set<number>();
+  for (const { process: p } of tree) {
+    if (p.cleanupAllowed === false || protectedPids.has(p.ppid)) protectedPids.add(p.pid);
+  }
+  return protectedPids;
+}
+
 export function cleanupTargets(
   samples: readonly ResourceMonitorProcessSample[],
   roots: Roots,
@@ -130,7 +138,7 @@ export function cleanupTargets(
 ) {
   const tree = agentTree(samples, roots);
   const providers = new Map<number, AgentProcess>();
-  const blocked = new Set<number>();
+  const blocked = protectedBranches(tree);
   const eligible = new Map<number, ResourceMonitorProcessSample>();
   for (const { process: p, root } of tree) {
     const provider = root ? roots.get(p.pid) : providers.get(p.ppid);
@@ -141,6 +149,7 @@ export function cleanupTargets(
       continue;
     }
     if (
+      blocked.has(p.pid) ||
       !p.cleanupAllowed ||
       (p.threadMarker && p.threadMarker !== threadId) ||
       (provider.threadId && provider.threadId !== threadId) ||
@@ -161,6 +170,18 @@ export function cleanupTargets(
   }
   return targets;
 }
+
+// Both callers supply freshly verified identities in child-before-parent order.
+export const signalVerified = (targets: readonly ResourceMonitorProcessSample[]) =>
+  Effect.forEach(
+    targets,
+    (p) =>
+      Effect.try({
+        try: () => process.kill(p.pid, "SIGTERM"),
+        catch: () => ({ _tag: "ThreadProcessSignalFailed" as const }),
+      }).pipe(Effect.ignore),
+    { discard: true },
+  );
 
 export const stopThreadProcesses = Effect.fn("stopThreadProcesses")(function* (
   threadId: string,
@@ -196,11 +217,8 @@ export const stopThreadProcesses = Effect.fn("stopThreadProcesses")(function* (
     )
       continue;
     attempted.push(p);
-    yield* Effect.try({
-      try: () => process.kill(p.pid, "SIGTERM"),
-      catch: () => ({ _tag: "ThreadProcessSignalFailed" as const }),
-    }).pipe(Effect.ignore);
   }
+  yield* signalVerified(attempted);
   if (attempted.length && verify) yield* verify(attempted);
 });
 

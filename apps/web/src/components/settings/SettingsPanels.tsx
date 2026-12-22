@@ -642,6 +642,15 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(isElectron && settings.keepAwakeWhileOpen ? [gt`Keep awake while T3 Code is open`] : []),
     ...(Object.values(settings.subagentRoutes ?? {}).some(Boolean) ? [gt`Subagent routing`] : []),
+    ...(settings.usageFailover !== DEFAULT_UNIFIED_SETTINGS.usageFailover
+      ? [gt`Automatic failover`]
+      : []),
+    ...(settings.pullRequestFileOrder !== DEFAULT_UNIFIED_SETTINGS.pullRequestFileOrder
+      ? [gt`Pull request file order`]
+      : []),
+    ...(settings.threadProcessCleanup !== DEFAULT_UNIFIED_SETTINGS.threadProcessCleanup
+      ? [gt`Stop processes when closing chats`]
+      : []),
     ...(settings.idleDevServerCleanup !== DEFAULT_UNIFIED_SETTINGS.idleDevServerCleanup
       ? [gt`Stop idle development servers`]
       : []),
@@ -808,6 +817,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       subagentRoutes: Object.fromEntries(
         OrchestratorMcpTaskRole.literals.map((role) => [role, null]),
       ),
+      usageFailover: DEFAULT_UNIFIED_SETTINGS.usageFailover,
+      pullRequestFileOrder: DEFAULT_UNIFIED_SETTINGS.pullRequestFileOrder,
+      threadProcessCleanup: DEFAULT_UNIFIED_SETTINGS.threadProcessCleanup,
       idleDevServerCleanup: DEFAULT_UNIFIED_SETTINGS.idleDevServerCleanup,
       agentBudgetsEnabled: DEFAULT_UNIFIED_SETTINGS.agentBudgetsEnabled,
       agentMaxTurns: DEFAULT_UNIFIED_SETTINGS.agentMaxTurns,
@@ -2797,6 +2809,58 @@ export function MaintenanceSettingsPanel() {
   const isEnvironmentScope = scope.environmentIds.length === 1 && environmentId !== null;
   const hasServerTargets = connectedEnvironments.length > 0;
 
+  const numberRow = (
+    key:
+      | "agentMaxTurns"
+      | "agentCpuBudget"
+      | "agentMemoryBudget"
+      | "processWarningCpuPercent"
+      | "processWarningMemoryMiB",
+    entry: ReturnType<typeof setting>,
+    label: string,
+    description: string,
+    maximum: number,
+  ) => (
+    <SettingsRow
+      serverScoped
+      settingKeys={[key]}
+      {...entry}
+      description={description}
+      control={
+        <Input
+          key={settings[key]}
+          aria-label={label}
+          size="sm"
+          type="number"
+          min={1}
+          max={maximum}
+          className="w-28"
+          defaultValue={settings[key]}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+          onBlur={(event) => {
+            const input = event.currentTarget;
+            if (input.validity.valid && Number.isInteger(input.valueAsNumber))
+              updateSettings({ [key]: input.valueAsNumber });
+            else input.value = String(settings[key]);
+          }}
+        />
+      }
+      resetAction={
+        settings[key] !== DEFAULT_UNIFIED_SETTINGS[key] ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset to default`}
+            onClick={() =>
+              updateSettings({
+                [key]: DEFAULT_UNIFIED_SETTINGS[key],
+              })
+            }
+          />
+        ) : null
+      }
+    />
+  );
   return (
     <SettingsPageContainer>
       <SettingsSection id="updates" title={gt`Updates`}>
@@ -2872,6 +2936,23 @@ export function MaintenanceSettingsPanel() {
         <BackgroundActivitySettingsRow />
         <SettingsRow
           serverScoped
+          settingKeys={["threadProcessCleanup"]}
+          {...setting("thread-process-cleanup")}
+          description={gt`On macOS, stop verified agent commands when a chat is settled, archived or deleted. Use T3_KEEP_ALIVE=1 to keep a command running.`}
+          control={
+            <ScopedSwitch
+              settingKeys={["threadProcessCleanup"]}
+              checked={settings.threadProcessCleanup}
+              disabled={!hasServerTargets}
+              onCheckedChange={(checked) =>
+                updateSettings({ threadProcessCleanup: Boolean(checked) })
+              }
+              aria-label={gt`Stop processes when closing chats`}
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
           settingKeys={["idleDevServerCleanup"]}
           {...setting("idle-dev-server-cleanup")}
           description={gt`On macOS, stop recognized agent development servers after 30 idle minutes. Start a server with T3_KEEP_ALIVE=1 to keep it running.`}
@@ -2915,128 +2996,32 @@ export function MaintenanceSettingsPanel() {
             ) : null
           }
         />
-        <SettingsRow
-          serverScoped
-          settingKeys={["agentMaxTurns"]}
-          {...setting("agent-max-turns")}
-          description={gt`Maximum number of provider turns running at once.`}
-          control={
-            <Input
-              key={settings.agentMaxTurns}
-              aria-label={gt`Concurrent agent turns`}
-              size="sm"
-              type="number"
-              min={1}
-              max={1024}
-              className="w-28"
-              defaultValue={settings.agentMaxTurns}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              onBlur={(event) => {
-                const input = event.currentTarget;
-                if (input.validity.valid && Number.isInteger(input.valueAsNumber))
-                  updateSettings({ agentMaxTurns: input.valueAsNumber });
-                else input.value = String(settings.agentMaxTurns);
-              }}
-            />
-          }
-          resetAction={
-            settings.agentMaxTurns !== DEFAULT_UNIFIED_SETTINGS.agentMaxTurns ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset to default`}
-                onClick={() =>
-                  updateSettings({
-                    agentMaxTurns: DEFAULT_UNIFIED_SETTINGS.agentMaxTurns,
-                  })
-                }
-              />
-            ) : null
-          }
-        />
-        <SettingsRow
-          serverScoped
-          settingKeys={["agentCpuBudget"]}
-          {...setting("agent-cpu-budget")}
-          description={gt`Across monitored agents and their subprocesses. Each full core counts as 100%.`}
-          control={
-            <Input
-              key={settings.agentCpuBudget}
-              aria-label={gt`Total agent CPU (%)`}
-              size="sm"
-              type="number"
-              min={1}
-              max={65536}
-              className="w-28"
-              defaultValue={settings.agentCpuBudget}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              onBlur={(event) => {
-                const input = event.currentTarget;
-                if (input.validity.valid && Number.isInteger(input.valueAsNumber))
-                  updateSettings({ agentCpuBudget: input.valueAsNumber });
-                else input.value = String(settings.agentCpuBudget);
-              }}
-            />
-          }
-          resetAction={
-            settings.agentCpuBudget !== DEFAULT_UNIFIED_SETTINGS.agentCpuBudget ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset to default`}
-                onClick={() =>
-                  updateSettings({
-                    agentCpuBudget: DEFAULT_UNIFIED_SETTINGS.agentCpuBudget,
-                  })
-                }
-              />
-            ) : null
-          }
-        />
-        <SettingsRow
-          serverScoped
-          settingKeys={["agentMemoryBudget"]}
-          {...setting("agent-memory-budget")}
-          description={gt`Sum of resident memory across monitored agents and their subprocesses.`}
-          control={
-            <Input
-              key={settings.agentMemoryBudget}
-              aria-label={gt`Total agent memory (MiB)`}
-              size="sm"
-              type="number"
-              min={1}
-              max={16777216}
-              className="w-28"
-              defaultValue={settings.agentMemoryBudget}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              onBlur={(event) => {
-                const input = event.currentTarget;
-                if (input.validity.valid && Number.isInteger(input.valueAsNumber))
-                  updateSettings({ agentMemoryBudget: input.valueAsNumber });
-                else input.value = String(settings.agentMemoryBudget);
-              }}
-            />
-          }
-          resetAction={
-            settings.agentMemoryBudget !== DEFAULT_UNIFIED_SETTINGS.agentMemoryBudget ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset to default`}
-                onClick={() =>
-                  updateSettings({
-                    agentMemoryBudget: DEFAULT_UNIFIED_SETTINGS.agentMemoryBudget,
-                  })
-                }
-              />
-            ) : null
-          }
-        />
+        {numberRow(
+          "agentMaxTurns",
+          setting("agent-max-turns"),
+          gt`Concurrent agent turns`,
+          gt`Maximum number of provider turns running at once.`,
+          1024,
+        )}
+        {numberRow(
+          "agentCpuBudget",
+          setting("agent-cpu-budget"),
+          gt`Total agent CPU (%)`,
+          gt`Across monitored agents and their subprocesses. Each full core counts as 100%.`,
+          65536,
+        )}
+        {numberRow(
+          "agentMemoryBudget",
+          setting("agent-memory-budget"),
+          gt`Total agent memory (MiB)`,
+          gt`Sum of resident memory across monitored agents and their subprocesses.`,
+          16777216,
+        )}
         <SettingsRow
           serverScoped
           settingKeys={["processWarningsEnabled"]}
           {...setting("process-warnings-enabled")}
-          description={gt`After 30 seconds above either limit, warn the active agent at most once every 10 minutes per thread. T3 never stops processes automatically.`}
+          description={gt`After 30 seconds above either limit, warn the active agent at most once every 10 minutes per thread.`}
           control={
             <ScopedSwitch
               settingKeys={["processWarningsEnabled"]}
@@ -3060,86 +3045,20 @@ export function MaintenanceSettingsPanel() {
             ) : null
           }
         />
-        <SettingsRow
-          serverScoped
-          settingKeys={["processWarningCpuPercent"]}
-          {...setting("process-warning-cpu-percent")}
-          description={gt`100% equals one fully used CPU core.`}
-          control={
-            <Input
-              key={settings.processWarningCpuPercent}
-              aria-label={gt`CPU per process (%)`}
-              size="sm"
-              type="number"
-              min={1}
-              max={65536}
-              className="w-28"
-              defaultValue={settings.processWarningCpuPercent}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              onBlur={(event) => {
-                const input = event.currentTarget;
-                if (input.validity.valid && Number.isInteger(input.valueAsNumber))
-                  updateSettings({ processWarningCpuPercent: input.valueAsNumber });
-                else input.value = String(settings.processWarningCpuPercent);
-              }}
-            />
-          }
-          resetAction={
-            settings.processWarningCpuPercent !==
-            DEFAULT_UNIFIED_SETTINGS.processWarningCpuPercent ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset to default`}
-                onClick={() =>
-                  updateSettings({
-                    processWarningCpuPercent: DEFAULT_UNIFIED_SETTINGS.processWarningCpuPercent,
-                  })
-                }
-              />
-            ) : null
-          }
-        />
-        <SettingsRow
-          serverScoped
-          settingKeys={["processWarningMemoryMiB"]}
-          {...setting("process-warning-memory-mi-b")}
-          description={gt`Uses resident memory for each process separately.`}
-          control={
-            <Input
-              key={settings.processWarningMemoryMiB}
-              aria-label={gt`Memory per process (MiB)`}
-              size="sm"
-              type="number"
-              min={1}
-              max={16777216}
-              className="w-28"
-              defaultValue={settings.processWarningMemoryMiB}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              onBlur={(event) => {
-                const input = event.currentTarget;
-                if (input.validity.valid && Number.isInteger(input.valueAsNumber))
-                  updateSettings({ processWarningMemoryMiB: input.valueAsNumber });
-                else input.value = String(settings.processWarningMemoryMiB);
-              }}
-            />
-          }
-          resetAction={
-            settings.processWarningMemoryMiB !==
-            DEFAULT_UNIFIED_SETTINGS.processWarningMemoryMiB ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset to default`}
-                onClick={() =>
-                  updateSettings({
-                    processWarningMemoryMiB: DEFAULT_UNIFIED_SETTINGS.processWarningMemoryMiB,
-                  })
-                }
-              />
-            ) : null
-          }
-        />
+        {numberRow(
+          "processWarningCpuPercent",
+          setting("process-warning-cpu-percent"),
+          gt`CPU per process (%)`,
+          gt`100% equals one fully used CPU core.`,
+          65536,
+        )}
+        {numberRow(
+          "processWarningMemoryMiB",
+          setting("process-warning-memory-mi-b"),
+          gt`Memory per process (MiB)`,
+          gt`Uses resident memory for each process separately.`,
+          16777216,
+        )}
         <SettingsRow
           serverScoped
           settingKeys={["keepAwakeWhileAgentsWork"]}

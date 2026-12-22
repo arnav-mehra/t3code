@@ -1,5 +1,5 @@
 import { startIdleDevServers } from "../resourceTelemetry/IdleDevServers.ts";
-import { AgentActivity, checkBudget } from "../resourceTelemetry/AgentResources.ts";
+import { AgentActivity, budgetReason, checkBudget } from "../resourceTelemetry/AgentResources.ts";
 import { NativeTelemetryClient } from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -2996,14 +2996,32 @@ export const layerWithOptions = (
             },
           });
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
-        const busyTurn = <E>(
+        const busyTurn = Effect.fn("ProviderSessionManager.busyTurn")(function* <E>(
           input: Pick<
             ProviderAdapter.ProviderAdapterTurnInput,
-            "threadId" | "providerThread" | "runOrdinal" | "runId"
+            "appThread" | "threadId" | "providerThread" | "runOrdinal" | "runId"
           >,
           run: () => Effect.Effect<void, E>,
-        ) =>
-          observeActivity(
+          newTurn = false,
+        ) {
+          // Sampling is interruptible and independent across sessions. Recount under
+          // the permit immediately before marking, without holding it during the turn.
+          const settings =
+            newTurn && Option.isSome(serverSettings)
+              ? yield* serverSettings.value.getSettings.pipe(Effect.orElseSucceed(() => undefined))
+              : undefined;
+          const enabled = settings?.agentBudgetsEnabled;
+          const { lineage } = input.appThread;
+          const parent =
+            lineage.relationshipToParent === "subagent" ? lineage.parentThreadId : null;
+          const resourceReason = enabled
+            ? yield* checkBudget(settings, 0, agentScope.processes?.roots, native).pipe(
+                Effect.timeoutOption("3 seconds"),
+                Effect.map(Option.getOrUndefined),
+                Effect.orElseSucceed(() => undefined),
+              )
+            : undefined;
+          return yield* observeActivity(
             providerSessionId,
             ensureThreadAttached({
               providerSessionId,
@@ -3011,49 +3029,33 @@ export const layerWithOptions = (
               providerInstanceId: runtime.instanceId,
             }),
           ).pipe(
-            // Failed or stopped starts may omit turn.terminal; clear their turns so sessions can idle.
-            Effect.andThen(
-              holdThreadLoaded({
-                providerSessionId,
-                threadId: input.threadId,
-                providerThread: input.providerThread,
-              }),
-            ),
             Effect.andThen(
               Effect.acquireUseRelease(
                 admission.withPermits(1)(
                   Effect.gen(function* () {
-                    if (Option.isSome(serverSettings)) {
-                      const settings = yield* serverSettings.value.getSettings.pipe(
-                        Effect.orElseSucceed(() => undefined),
-                      );
-                      if (settings?.agentBudgetsEnabled) {
-                        let count = 0;
-                        for (const entry of (yield* Ref.get(sessions)).values())
-                          for (const id of entry.busyTurns.values()) if (id) count++;
-                        const reason = yield* checkBudget(
-                          settings,
-                          count,
-                          agentScope.processes?.roots,
-                          native,
-                        ).pipe(
-                          Effect.timeoutOption("3 seconds"),
-                          Effect.map(Option.getOrUndefined),
-                          Effect.orElseSucceed(() => undefined),
-                        );
-                        if (reason)
-                          return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
-                            driver: runtime.driver,
-                            threadId: input.threadId,
-                            providerThreadId: input.providerThread.id,
-                            runId: input.runId,
-                            refusedBeforePrompt: true,
-                            cause:
-                              reason +
-                              " Retry when usage drops or change the budgets in Settings > Maintenance.",
-                          });
-                      }
+                    if (enabled) {
+                      let count = 0;
+                      // A delegated child can use its parent's slot. Siblings still count.
+                      for (const entry of (yield* Ref.get(sessions)).values())
+                        for (const id of entry.busyTurns.values()) if (id && id !== parent) count++;
+                      const reason = resourceReason ?? budgetReason(settings, count, 0, 0);
+                      if (reason)
+                        return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                          driver: runtime.driver,
+                          threadId: input.threadId,
+                          providerThreadId: input.providerThread.id,
+                          runId: input.runId,
+                          refusedBeforePrompt: true,
+                          cause:
+                            reason +
+                            " Retry when usage drops or change the budgets in Settings > Maintenance.",
+                        });
                     }
+                    yield* holdThreadLoaded({
+                      providerSessionId,
+                      threadId: input.threadId,
+                      providerThread: input.providerThread,
+                    });
                     return yield* markBusy(
                       providerSessionId,
                       busyTurnKey(input.providerThread.id, input.runOrdinal),
@@ -3110,6 +3112,7 @@ export const layerWithOptions = (
               ),
             ),
           );
+        });
         return {
           ...runtime,
           // Pi replaces its session snapshot as metadata changes.
@@ -3223,12 +3226,15 @@ export const layerWithOptions = (
               ),
             ),
           startTurn: (input) =>
-            busyTurn(input, () =>
-              prepareTextCache(input.message.attachments).pipe(
-                Effect.andThen(agentFeedbackMode),
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
-                turnMetrics("send", input.modelSelection.model),
-              ),
+            busyTurn(
+              input,
+              () =>
+                prepareTextCache(input.message.attachments).pipe(
+                  Effect.andThen(agentFeedbackMode),
+                  Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+                  turnMetrics("send", input.modelSelection.model),
+                ),
+              !input.resume && input.restartContinuationOfRunId === undefined,
             ),
           ...(runtime.resumeTurn === undefined
             ? {}

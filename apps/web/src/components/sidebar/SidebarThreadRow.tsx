@@ -1221,6 +1221,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const wokeAt = isWoke ? props.wokeAt : null;
   const handleDismissWoke = wokeAt === null ? null : () => onAcknowledgeWoke(threadRef, wokeAt);
+  const draftDropHandlers = props.onDraftAppend
+    ? {
+        onDragOver(event: React.DragEvent<HTMLDivElement>) {
+          if (!event.dataTransfer.types.includes("application/x-t3-sidebar-draft")) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+        },
+        onDrop(event: React.DragEvent<HTMLDivElement>) {
+          if (!event.dataTransfer.types.includes("application/x-t3-sidebar-draft")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          props.onDraftAppend?.();
+        },
+      }
+    : undefined;
   const handleContextMenu = (event: ReactMouseEvent) => {
     event.preventDefault();
     onContextMenu(threadRef, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
@@ -1990,26 +2005,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               role="button"
               tabIndex={0}
               data-sidebar-row={threadKey}
-              onDragOver={
-                props.onDraftAppend
-                  ? (event) => {
-                      if (!event.dataTransfer.types.includes("application/x-t3-sidebar-draft"))
-                        return;
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = "move";
-                    }
-                  : undefined
-              }
-              onDrop={
-                props.onDraftAppend
-                  ? (event) => {
-                      if (!event.dataTransfer.types.includes("application/x-t3-sidebar-draft"))
-                        return;
-                      event.preventDefault();
-                      props.onDraftAppend?.();
-                    }
-                  : undefined
-              }
+              {...draftDropHandlers}
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
@@ -2252,6 +2248,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             role="button"
             tabIndex={0}
             data-sidebar-row={threadKey}
+            {...draftDropHandlers}
             data-sidebar-parent={props.navigationParent}
             aria-label={accessibility.label}
             aria-current={accessibility.current}

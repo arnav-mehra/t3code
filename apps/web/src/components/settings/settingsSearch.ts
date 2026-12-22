@@ -1040,6 +1040,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("caffeinate sleep prevent stay awake power laptop lid inhibit")],
   },
   {
+    id: "thread-process-cleanup",
+    title: msg("Stop processes when closing chats"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+  },
+  {
     id: "idle-dev-server-cleanup",
     title: msg("Stop idle development servers"),
     to: "/settings/maintenance",

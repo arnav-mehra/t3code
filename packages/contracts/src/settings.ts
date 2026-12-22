@@ -1540,6 +1540,7 @@ export const ServerSettings = Schema.Struct({
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
+  threadProcessCleanup: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   idleDevServerCleanup: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   agentBudgetsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   agentMaxTurns: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 })).pipe(
@@ -2378,6 +2379,7 @@ export const ServerSettingsPatch = Schema.Struct({
   autoUpdateProviders: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   subagentRoutes: Schema.optionalKey(SubagentRoutes),
+  threadProcessCleanup: Schema.optionalKey(Schema.Boolean),
   idleDevServerCleanup: Schema.optionalKey(Schema.Boolean),
   agentBudgetsEnabled: Schema.optionalKey(Schema.Boolean),
   agentMaxTurns: Schema.optionalKey(

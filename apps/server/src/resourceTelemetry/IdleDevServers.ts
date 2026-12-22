@@ -5,7 +5,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { AgentActivity, verifyCleanup, agentTree } from "./AgentResources.ts";
+import {
+  signalVerified,
+  protectedBranches,
+  AgentActivity,
+  verifyCleanup,
+  agentTree,
+} from "./AgentResources.ts";
 import { NativeTelemetryClient } from "./NativeTelemetryClient.ts";
 
 const idleMs = 30 * 60_000;
@@ -30,7 +36,9 @@ export function devServers(
   active: ReadonlySet<string>,
 ) {
   const groups = new Map<number, ResourceMonitorProcessSample[]>();
-  for (const { process: child, root } of agentTree(samples, roots)) {
+  const tree = agentTree(samples, roots);
+  const protectedPids = protectedBranches(tree);
+  for (const { process: child, root } of tree) {
     if (root) continue;
     const parent = groups.get(child.ppid);
     if (parent) {
@@ -47,6 +55,8 @@ export function devServers(
     const threadMarker =
       launcher.threadMarker ?? children.find((p) => p.devServer && p.threadMarker)?.threadMarker;
     if (
+      protectedPids.has(launcher.pid) ||
+      children.some((p) => protectedPids.has(p.pid)) ||
       !threadMarker ||
       active.has(threadMarker) ||
       children.some((p) => p.threadMarker && p.threadMarker !== threadMarker)
@@ -159,18 +169,20 @@ export const startIdleDevServers = Effect.fn("startIdleDevServers")(function* (
         (yield* active).has(ThreadId.make(server.threadMarker))
       )
         continue;
+      // Don't signal a subtree that changed while checking its listeners.
+      const identities = new Map(tree.map((p) => [p.pid, p]));
+      if (
+        verified.some(
+          (p) =>
+            !p.cleanupAllowed ||
+            !p.startTimeMs ||
+            identities.get(p.pid)?.startTimeMs !== p.startTimeMs ||
+            identities.get(p.pid)?.ppid !== p.ppid,
+        )
+      )
+        continue;
       attempted.push(...verified);
-      yield* Effect.try({
-        try: () => process.kill(server.pid, "SIGTERM"),
-        catch: () => ({ _tag: "IdleServerSignalFailed" as const }),
-      }).pipe(
-        Effect.tap(() =>
-          Effect.logInfo("Requested shutdown of idle agent development server", {
-            pid: server.pid,
-          }),
-        ),
-        Effect.ignore,
-      );
+      yield* signalVerified([...verified].reverse());
     }
     yield* verifyCleanup(monitor, activity, attempted);
   });

@@ -164,6 +164,22 @@ it("limits lifecycle cleanup to the closing thread's verified commands", () => {
   expect(cleanupTargets(rows, roots, "thread", 10).map((p) => p.pid)).toEqual([201, 200]);
 });
 
+it("protects Claude MCP helpers and their descendants even if a worker clears the marker", () => {
+  const claude = new Map([[123, { registeredAt: 10, agent: "claude", threadId: "t" }]]);
+  const helper = sample(1, { pid: 200, ppid: 123, threadMarker: "t", cleanupAllowed: false });
+  const worker = sample(1, {
+    pid: 201,
+    ppid: 200,
+    threadMarker: "t",
+    devServer: true,
+    cleanupAllowed: true,
+  });
+  const command = sample(1, { pid: 202, ppid: 123, threadMarker: "t", cleanupAllowed: true });
+  const rows = [sample(1), helper, worker, command];
+  expect(cleanupTargets(rows, claude, "t", 10)).toEqual([command]);
+  expect(devServers(rows, claude, new Set())).toEqual([]);
+});
+
 it("flags only surviving process identities, ignoring exited, reused and zombie PIDs", () => {
   const targets = [1, 2, 3, 4].map((pid) => sample(1, { pid }));
   const survivors = new Set<string>();

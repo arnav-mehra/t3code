@@ -1099,16 +1099,24 @@ export const make = Effect.gen(function* () {
   const activity = Option.getOrUndefined(yield* Effect.serviceOption(AgentActivity));
   const verificationRuns = yield* FiberSet.make<void>();
   const cleanup = (event: OrchestrationV2DomainEvent) =>
-    stopThreadProcesses(
-      event.threadId,
-      DateTime.toEpochMillis(event.occurredAt),
-      roots,
-      monitor,
-      activity?.read,
-      (targets) => verifyCleanup(monitor, activity, targets).pipe(FiberSet.run(verificationRuns)),
-    ).pipe(
+    settingsService.getSettings.pipe(
+      Effect.flatMap((settings) =>
+        !settings.threadProcessCleanup
+          ? Effect.void
+          : stopThreadProcesses(
+              event.threadId,
+              DateTime.toEpochMillis(event.occurredAt),
+              roots,
+              monitor,
+              activity?.read,
+              (targets) =>
+                verifyCleanup(monitor, activity, targets).pipe(FiberSet.run(verificationRuns)),
+            ),
+      ),
       Effect.timeout("3 seconds"),
       Effect.catchCause((cause) => Effect.logWarning("Thread process cleanup failed", { cause })),
+      FiberSet.run(verificationRuns),
+      Effect.asVoid,
     );
   const isForegroundItem = makeForegroundWorkTracker();
   const processEvent = (event: OrchestrationV2DomainEvent) => {

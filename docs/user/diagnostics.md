@@ -12,6 +12,21 @@ Configure under **Settings → Maintenance** (per environment):
 - **Provider update checks**: Enables checking for newer provider CLIs and updated model catalogs.
 - **Artifacts and logs / Delete now**: Manage disk cleanup ([Storage cleanup](./project-settings.md#storage-cleanup)) and database compaction ([Reclaim database space](./background-service.md#reclaim-database-space)).
 
+## Agent processes and limits
+
+In **Settings → Maintenance → Background activity**, macOS hosts have two independent cleanup options. Both are on by default.
+
+- **Stop processes when closing chats** requests shutdown of verified agent commands when you settle, archive or delete a chat. This includes automatic settlement.
+- **Stop idle development servers** requests shutdown of recognized servers after 30 idle minutes. T3 samples activity periodically and can miss short connections between samples.
+
+Start a command with `T3_KEEP_ALIVE=1` to exempt it from these two checks. This does not keep its terminal or provider alive. T3 verifies cleanup after three seconds and flags surviving processes it can still see under **Diagnostics → Review leftovers**. It does not automatically force quit them.
+
+Open **Session resources** next to the chat title to see CPU, memory and ports. Stopping a process requires maintenance access. The server checks the process identity and ownership again before sending an interrupt.
+
+**Agent resource budgets** can refuse new turns when concurrent turn, CPU or memory limits are reached. Retry after usage drops. A delegated child can use its parent’s slot. Siblings still count. Resume and compaction skip admission checks. CPU and memory checks require macOS telemetry. Agent warnings alone never stop a process.
+
+In **Settings → Threads**, **Automatic failover** defaults to asking. Choose whether to prefer another account with the same model or your configured fallback model for the next message. Sending may share chat history with the new provider. Automatic selection leaves your last manual pick intact. That pick takes precedence over the project default while available. **Subagent routing** lets you choose a different provider and model by role for delegated work.
+
 ## Diagnostics view
 
 Open **Settings → Maintenance → Diagnostics** (select an environment) to inspect:

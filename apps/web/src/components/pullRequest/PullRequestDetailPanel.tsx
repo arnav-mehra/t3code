@@ -624,7 +624,7 @@ export function PullRequestDetailPanel({
     setTabMountState({ key: tabScopeKey, tabs: new Set(tabMountState.tabs).add(tab) });
   }
   const diffRevision =
-    !detailQuery.error && detailQuery.data?.baseSha && detailQuery.data.headSha
+    detailQuery.data?.baseSha && detailQuery.data.headSha
       ? [detailQuery.data.baseSha, detailQuery.data.headSha].join(":")
       : null;
   // A pointer on the Code tab reads the page it opens on; only intent costs the host a read.

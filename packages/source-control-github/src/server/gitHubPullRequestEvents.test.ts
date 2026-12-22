@@ -220,3 +220,26 @@ it.effect("supports CLI sign-in and leaves other hosts and refusals to polling",
     assert.equal(missing.posts.length, 2, "other pull requests on the host still subscribe");
   }),
 );
+
+it.effect("backs off across PRs when CLI subscription returns invalid data", () =>
+  Effect.gen(function* () {
+    const cli = fakeRest(subscription, false);
+    const spawner = ChildProcessSpawner.make(() => Effect.die("unexpected spawn"));
+    let starts = 0;
+    const events = yield* eventsOf(
+      cli.rest,
+      HttpClient.make(() => Effect.die("unexpected http")),
+    ).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, {
+        ...spawner,
+        string: () => {
+          starts++;
+          return Effect.succeed("{}");
+        },
+      }),
+    );
+    assert.equal(yield* Stream.runCount(events(target)), 0);
+    assert.equal(yield* Stream.runCount(events({ ...target, number: target.number + 1 })), 0);
+    assert.equal(starts, 1);
+  }),
+);
