@@ -136,6 +136,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
   },
+  macOnBattery: () => ipcRenderer.invoke(IpcChannels.BATTERY_STATE_CHANNEL),
+  onPowerSourceChanged: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IpcChannels.POWER_SOURCE_CHANGED_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.POWER_SOURCE_CHANGED_CHANNEL, handler);
+  },
   onSystemResume: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);

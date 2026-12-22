@@ -118,3 +118,83 @@ export const checkBudget = Effect.fn("checkBudget")(function* (
     bytes / 1024 ** 2,
   );
 });
+
+// Require explicit ownership. A shared provider's MCP helpers can inherit the T3
+// marker too, but only Codex command shells also carry CODEX_THREAD_ID.
+export function cleanupTargets(
+  samples: readonly ResourceMonitorProcessSample[],
+  roots: Roots,
+  threadId: string,
+  cutoff: number,
+) {
+  const tree = agentTree(samples, roots);
+  const providers = new Map<number, AgentProcess>();
+  const blocked = new Set<number>();
+  const eligible = new Map<number, ResourceMonitorProcessSample>();
+  for (const { process: p, root } of tree) {
+    const provider = root ? roots.get(p.pid) : providers.get(p.ppid);
+    if (!provider) continue;
+    providers.set(p.pid, provider);
+    if (root) {
+      blocked.add(p.pid);
+      continue;
+    }
+    if (
+      !p.cleanupAllowed ||
+      (p.threadMarker && p.threadMarker !== threadId) ||
+      (provider.threadId && provider.threadId !== threadId) ||
+      (provider.agent === "codex" && !p.codexShell) ||
+      p.startTimeMs <= 0 ||
+      p.startTimeMs > cutoff
+    ) {
+      blocked.add(p.pid);
+      continue;
+    }
+    if (p.threadMarker === threadId) eligible.set(p.pid, p);
+  }
+  // Protect ancestors of exempt or mixed-owner work from signal forwarding.
+  const targets = [];
+  for (const { process: p } of tree.reverse()) {
+    if (blocked.has(p.pid)) blocked.add(p.ppid);
+    else if (eligible.has(p.pid)) targets.push(p);
+  }
+  return targets;
+}
+
+export const stopThreadProcesses = Effect.fn("stopThreadProcesses")(function* (
+  threadId: string,
+  cutoff: number,
+  roots: Roots | undefined,
+  monitor: NativeTelemetryClient["Service"] | undefined,
+  active: Effect.Effect<ReadonlySet<string>> | undefined,
+) {
+  if (
+    !roots?.size ||
+    !monitor ||
+    !active ||
+    (yield* active).has(threadId) ||
+    !(yield* monitor.capabilities).threadMarkers
+  )
+    return;
+  const first = yield* monitor.sampleNow;
+  const initial = new Map(
+    cleanupTargets(first.snapshot.processes, roots, threadId, cutoff).map((p) => [p.pid, p]),
+  );
+  if (!initial.size) return;
+  const fresh = yield* monitor.sampleNow;
+  if (fresh.generation !== first.generation || (yield* active).has(threadId)) return;
+  for (const p of cleanupTargets(fresh.snapshot.processes, roots, threadId, cutoff)) {
+    const prior = initial.get(p.pid);
+    if (
+      !prior ||
+      prior.startTimeMs !== p.startTimeMs ||
+      prior.ppid !== p.ppid ||
+      prior.name !== p.name
+    )
+      continue;
+    yield* Effect.try({
+      try: () => process.kill(p.pid, "SIGTERM"),
+      catch: () => ({ _tag: "ThreadProcessSignalFailed" as const }),
+    }).pipe(Effect.ignore);
+  }
+});

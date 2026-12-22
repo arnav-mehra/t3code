@@ -36,6 +36,7 @@ import {
   MENU_ACTION_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
+  POWER_SOURCE_CHANGED_CHANNEL,
   SYSTEM_RESUME_CHANNEL,
   TRACKPAD_SCROLL_BEGIN_CHANNEL,
   TRACKPAD_SCROLL_END_CHANNEL,
@@ -1467,6 +1468,11 @@ export const make = Effect.gen(function* () {
   });
 
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
+  for (const event of ["on-ac", "on-battery", "resume"] as const) {
+    yield* powerMonitor.onSimpleEvent(event, () => {
+      runFork(dispatchRendererEvent(POWER_SOURCE_CHANGED_CHANNEL, undefined, { reveal: false }));
+    });
+  }
   yield* powerMonitor.onSimpleEvent("resume", () => {
     runFork(dispatchRendererEvent(SYSTEM_RESUME_CHANNEL, undefined, { reveal: false }));
   });

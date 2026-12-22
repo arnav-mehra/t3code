@@ -183,6 +183,10 @@ struct ProcessSample {
     thread_marker: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     dev_server: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cleanup_allowed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    codex_shell: Option<bool>,
     status: String,
     cpu_percent: f32,
     cpu_time_ms: u64,
@@ -820,6 +824,19 @@ impl Collector {
                     run_time_ms: process.run_time().saturating_mul(1_000),
                     command,
                     electron_role,
+                    cleanup_allowed: (!details.environ().is_empty()
+                        && !details.environ().iter().any(|v| v == "T3_KEEP_ALIVE=1"))
+                    .then_some(true),
+                    codex_shell: details
+                        .environ()
+                        .iter()
+                        .any(|v| {
+                            v.to_str().is_some_and(|s| {
+                                s.starts_with("CODEX_THREAD_ID=")
+                                    && s.len() > "CODEX_THREAD_ID=".len()
+                            })
+                        })
+                        .then_some(true),
                     dev_server: (is_dev_server(&name, details.cmd())
                         && !details.environ().iter().any(|v| v == "T3_KEEP_ALIVE=1"))
                     .then_some(true),
@@ -1855,6 +1872,8 @@ mod tests {
             electron_role: None,
             thread_marker: None,
             dev_server: None,
+            cleanup_allowed: None,
+            codex_shell: None,
             status: "Run".to_owned(),
             cpu_percent: 0.0,
             cpu_time_ms: 0,

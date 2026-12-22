@@ -1,4 +1,5 @@
 {
+  "a276fb1767e097e8": "T3 hält deinen Mac im Batteriebetrieb wach. Schließe das Netzteil an, um die Batterie zu schonen.",
   "73686f9014c432eb": "Inaktive Entwicklungsserver stoppen",
   "9d1205f44eac4e15": "Unter macOS werden erkannte Entwicklungsserver von Agenten nach 30 Minuten Inaktivität gestoppt. Mit T3_KEEP_ALIVE=1 gestartete Server laufen weiter.",
   "de6dd5daeba4bedb": "Modellwahl für Unteragenten",

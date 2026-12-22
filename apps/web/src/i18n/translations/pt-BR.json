@@ -1,4 +1,5 @@
 {
+  "a276fb1767e097e8": "O T3 mantém o Mac ativo na bateria. Conecte-o à tomada para evitar que a bateria acabe.",
   "73686f9014c432eb": "Parar servidores de desenvolvimento ociosos",
   "9d1205f44eac4e15": "No macOS, pare os servidores de desenvolvimento de agentes reconhecidos após 30 minutos de inatividade. Inicie um servidor com T3_KEEP_ALIVE=1 para mantê-lo ativo.",
   "de6dd5daeba4bedb": "Roteamento de subagentes",

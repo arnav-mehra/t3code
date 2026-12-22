@@ -1,4 +1,5 @@
 {
+  "a276fb1767e097e8": "T3 maintient votre Mac éveillé sur batterie. Branchez-le pour éviter de vider la batterie.",
   "73686f9014c432eb": "Arrêter les serveurs de développement inactifs",
   "9d1205f44eac4e15": "Sur macOS, arrêter les serveurs de développement des agents détectés après 30 minutes d’inactivité. Démarrez un serveur avec T3_KEEP_ALIVE=1 pour le maintenir actif.",
   "de6dd5daeba4bedb": "Routage des sous-agents",

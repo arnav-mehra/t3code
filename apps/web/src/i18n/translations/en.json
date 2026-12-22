@@ -1,4 +1,5 @@
 {
+  "a276fb1767e097e8": "T3 is keeping your Mac awake on battery. Plug in to avoid draining it.",
   "73686f9014c432eb": "Stop idle development servers",
   "9d1205f44eac4e15": "On macOS, stop recognized agent development servers after 30 idle minutes. Start a server with T3_KEEP_ALIVE=1 to keep it running.",
   "de6dd5daeba4bedb": "Subagent routing",

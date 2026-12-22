@@ -1,11 +1,17 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  BatteryIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { useClientSettings, useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { isHomeDraftOpen } from "../../homeDraft";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -339,6 +345,43 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   );
 });
 
+function SidebarBatteryWarning() {
+  const gt = useGT();
+  const enabled = useClientSettings((settings) => settings.keepAwakeWhileOpen);
+  const [battery, setBattery] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe to macOS power transitions only while keep-awake is enabled.
+  useEffect(() => {
+    const bridge = window.desktopBridge;
+    if (!enabled || !bridge?.macOnBattery) return;
+    let latest: Promise<boolean> | undefined;
+    const refresh = () => {
+      const request = bridge.macOnBattery?.();
+      latest = request;
+      void request
+        ?.then((value) => {
+          if (latest === request) setBattery(value);
+        })
+        .catch(() => {});
+    };
+    const unsubscribe = bridge.onPowerSourceChanged?.(refresh);
+    refresh();
+    return () => {
+      latest = undefined;
+      unsubscribe?.();
+    };
+  }, [enabled]);
+  if (!enabled || !battery) return null;
+  return (
+    <div
+      role="status"
+      className="flex items-start gap-2 rounded-lg bg-warning-surface px-3 py-2 text-xs text-warning-foreground"
+    >
+      <BatteryIcon aria-hidden className="size-4 shrink-0" />
+      {gt`T3 is keeping your Mac awake on battery. Plug in to avoid draining it.`}
+    </div>
+  );
+}
+
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron,
 }: {
@@ -348,6 +391,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
     <SidebarFooter className="@container">
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
+        {isElectron && <SidebarBatteryWarning />}
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>

@@ -1,3 +1,6 @@
+import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentActivity, stopThreadProcesses } from "../resourceTelemetry/AgentResources.ts";
+import { NativeTelemetryClient } from "../resourceTelemetry/NativeTelemetryClient.ts";
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
@@ -1087,18 +1090,36 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  const roots = Option.getOrUndefined(yield* Effect.serviceOption(AgentScope))?.processes?.roots;
+  const monitor = Option.getOrUndefined(yield* Effect.serviceOption(NativeTelemetryClient));
+  const activity = Option.getOrUndefined(yield* Effect.serviceOption(AgentActivity));
+  const cleanup = (event: OrchestrationV2DomainEvent) =>
+    stopThreadProcesses(
+      event.threadId,
+      DateTime.toEpochMillis(event.occurredAt),
+      roots,
+      monitor,
+      activity?.read,
+    ).pipe(
+      Effect.timeout("3 seconds"),
+      Effect.catchCause((cause) => Effect.logWarning("Thread process cleanup failed", { cause })),
+    );
   const isForegroundItem = makeForegroundWorkTracker();
   const processEvent = (event: OrchestrationV2DomainEvent) => {
     const foreground = isForegroundItem(event);
     switch (event.type) {
       case "thread.settled":
-        return cleanUpSettledThread(event.threadId).pipe(
+        return cleanup(event).pipe(
+          Effect.andThen(cleanUpSettledThread(event.threadId)),
           Effect.andThen(retryHeldSettleScripts),
           Effect.andThen(enqueueFullSweep()),
         );
       case "thread.archived":
       case "thread.deleted":
-        return retryHeldSettleScripts.pipe(Effect.andThen(enqueueFullSweep()));
+        return cleanup(event).pipe(
+          Effect.andThen(retryHeldSettleScripts),
+          Effect.andThen(enqueueFullSweep()),
+        );
       case "thread.metadata-updated":
         return retryHeldSettleScripts;
       case "thread.pull-request-link-updated":

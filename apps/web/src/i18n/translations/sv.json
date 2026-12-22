@@ -1,4 +1,5 @@
 {
+  "a276fb1767e097e8": "T3 håller din Mac vaken på batteridrift. Anslut strömmen för att undvika att batteriet laddas ur.",
   "73686f9014c432eb": "Stoppa inaktiva utvecklingsservrar",
   "9d1205f44eac4e15": "På macOS stoppas identifierade utvecklingsservrar för agenter efter 30 minuters inaktivitet. Starta en server med T3_KEEP_ALIVE=1 för att hålla den igång.",
   "de6dd5daeba4bedb": "Modellval för underagenter",

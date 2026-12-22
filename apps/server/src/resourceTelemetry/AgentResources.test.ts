@@ -5,7 +5,7 @@ import {
   type ResourceMonitorSnapshotEvent,
 } from "@t3tools/contracts";
 import { describe, it, expect } from "@effect/vitest";
-import { agentTree, LeftoverTracker, budgetReason } from "./AgentResources.ts";
+import { cleanupTargets, agentTree, LeftoverTracker, budgetReason } from "./AgentResources.ts";
 const sample = (
   seconds: number,
   overrides: Partial<ResourceMonitorProcessSample> = {},
@@ -130,4 +130,30 @@ describe("idle development server safeguards", () => {
     expect(read(3630, 2000, 2)).toBe(false);
     expect(read(7200, 2000, 2)).toBe(false);
   });
+});
+
+it("limits lifecycle cleanup to the closing thread's verified commands", () => {
+  const child = (pid: number, extra: Partial<ResourceMonitorProcessSample> = {}) =>
+    sample(1, {
+      pid,
+      ppid: 123,
+      threadMarker: "thread",
+      cleanupAllowed: true,
+      codexShell: true,
+      ...extra,
+    });
+  const rows = [
+    sample(1),
+    child(200),
+    child(201, { ppid: 200 }),
+    child(202, { threadMarker: "other" }),
+    child(203, { codexShell: false }),
+    child(204, { startTimeMs: 11 }),
+    child(205),
+    child(206, { ppid: 205, cleanupAllowed: false }),
+    child(207, { ppid: 999 }),
+    child(208),
+    child(209, { ppid: 208, threadMarker: "other" }),
+  ];
+  expect(cleanupTargets(rows, roots, "thread", 10).map((p) => p.pid)).toEqual([201, 200]);
 });
