@@ -2243,37 +2243,35 @@ export function PullRequestDetailPanel({
             onValueChange={selectTab}
             onTabIntent={handleTabIntent}
           >
-            {tab === "summary" || tab === "checks" ? (
-              showsApproveWorkflows ? (
-                <PullRequestApproveWorkflowsButton
-                  pullRequestKey={pullRequestKey}
-                  pendingAction={pendingAction}
-                  perform={perform}
-                />
-              ) : (
-                <PullRequestChecksStatusLine
-                  className="text-muted-foreground"
-                  aria-label={
-                    checksSummary
-                      ? gt`Checks: ${{ summary: checksSummary }}`
-                      : gt({ context: "CI checks section" })`Checks`
-                  }
-                  icon={
-                    checksState !== null ? (
-                      <PullRequestChecksPopover
-                        checks={detail.checks}
-                        stale={checksStale}
-                        checksState={checksState}
-                        threadRef={threadRef}
-                      />
-                    ) : (
-                      <CircleDotIcon aria-hidden className="size-3.5" />
-                    )
-                  }
-                  label={checksSummary}
-                />
-              )
-            ) : tab === "timeline" ? (
+            {showsApproveWorkflows ? (
+              <PullRequestApproveWorkflowsButton
+                pullRequestKey={pullRequestKey}
+                pendingAction={pendingAction}
+                perform={perform}
+              />
+            ) : null}
+            <PullRequestChecksStatusLine
+              className="text-muted-foreground"
+              aria-label={
+                checksSummary
+                  ? gt`Checks: ${{ summary: checksSummary }}`
+                  : gt({ context: "CI checks section" })`Checks`
+              }
+              icon={
+                checksState !== null ? (
+                  <PullRequestChecksPopover
+                    checks={detail.checks}
+                    stale={checksStale}
+                    checksState={checksState}
+                    threadRef={threadRef}
+                  />
+                ) : (
+                  <CircleDotIcon aria-hidden className="size-3.5" />
+                )
+              }
+              label={checksSummary}
+            />
+            {tab === "timeline" ? (
               <div className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                 <PullRequestMetaLine
                   className={cn(
@@ -2373,6 +2371,9 @@ export function PullRequestDetailPanel({
       <div
         className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
         onScrollCapture={(event) => {
+          // Comments can restore a deep scroll position as the tab opens.
+          // Keep the PR header visible while reading the discussion.
+          if (tab === "comments") return;
           const scroller = scrollerByTab.current[tab];
           if (event.target !== scroller || scroller === null || scroller === undefined) return;
           const top = scroller.scrollTop;
