@@ -51,7 +51,15 @@ const diffAtoms = await vi.hoisted(async () => {
         nextCursor: null,
       },
     };
-    return Atom.family((cursor: string) => Atom.make(AsyncResult.success(pages[cursor]!)));
+    return Atom.family((cursor: string) =>
+      Atom.make(() =>
+        AsyncResult.success(
+          mocks.refreshed && cursor === "page-2"
+            ? { ...pages[cursor]!, patch: filePatch("updated.ts") + filePatch("late.test.ts") }
+            : pages[cursor]!,
+        ),
+      ).pipe(Atom.keepAlive),
+    );
   });
   return {
     failed: Atom.make(AsyncResult.failure(Cause.fail(new Error("comparison unavailable")))),
@@ -368,6 +376,18 @@ it("retains the loaded diff on a failed refresh of the same comparison", async (
   mocks.failRefresh = false;
   await screen.rerender(tab(2));
   await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
+});
+
+it("refreshes cached later pages even when the first page stays identical", async () => {
+  const { tab } = setup({ paged: true });
+  mocks.shortPages = true;
+  const container = pagedContainer();
+  await using screen = await render(tab(0), { container });
+  await expect.element(screen.getByText("late.ts", { exact: true }).first()).toBeInTheDocument();
+  mocks.refreshed = true;
+  await screen.rerender(tab(1));
+  await expect.element(screen.getByText("updated.ts", { exact: true }).first()).toBeInTheDocument();
+  await expect.element(screen.getByText("late.ts", { exact: true })).not.toBeInTheDocument();
 });
 
 it("keeps the diff after a refresh that brings back the same page", async () => {

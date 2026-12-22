@@ -589,6 +589,8 @@ function PullRequestCodeTab({
     readonly key: string;
     readonly cursor: string | null;
     readonly slices: ReadonlyArray<DiffSlice>;
+    readonly refresh?: "request" | "waiting" | undefined;
+    readonly bypassCache?: boolean;
     readonly revision?: string | null;
   }>({ key: "", cursor: null, slices: NO_SLICES });
 
@@ -654,10 +656,29 @@ function PullRequestCodeTab({
     readonly cursor: string | null;
     readonly scopeKey: string;
   } | null>(null);
+  // Revalidate mounted pages in order. An unchanged first page says nothing
+  // about later patches on hosts whose cursors are just page numbers.
+  const refresh = currentComparison ? sliceState.refresh : undefined;
+  const refreshPage = diffQuery.refresh;
+  const requestedPage = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- start one read after mounting the next cached page
+  useEffect(() => {
+    if (refresh !== "request") {
+      requestedPage.current = null;
+      return;
+    }
+    if (requestedPage.current === cursor) return;
+    requestedPage.current = cursor;
+    refreshPage();
+    setSliceState((previous) => ({ ...previous, refresh: "waiting" }));
+  }, [refresh, refreshPage, cursor]);
   const data = diffQuery.data;
   if (
     data !== null &&
-    (appliedPage?.data !== data ||
+    (refresh === undefined ||
+      (refresh === "waiting" && diffQuery.isSuccess && !diffQuery.isPending)) &&
+    (refresh === "waiting" ||
+      appliedPage?.data !== data ||
       appliedPage.revision !== revision ||
       appliedPage.cursor !== cursor ||
       appliedPage.scopeKey !== scopeKey)
@@ -678,7 +699,13 @@ function PullRequestCodeTab({
       };
       const index = slices.findIndex((slice) => slice.cursor === cursor);
       if (index === -1) {
-        return { key: scopeKey, revision, cursor, slices: [...slices, next] };
+        return {
+          key: scopeKey,
+          revision,
+          cursor,
+          slices: [...slices, next],
+          bypassCache: refresh !== undefined,
+        };
       }
       const existing = slices[index];
       if (
@@ -698,10 +725,20 @@ function PullRequestCodeTab({
           );
         })
       ) {
-        return previous;
+        if (!refresh) return previous;
+        const following = slices[index + 1];
+        return following
+          ? { ...previous, cursor: following.cursor, refresh: "request" }
+          : { ...previous, refresh: undefined };
       }
       // Drop later slices when replacing a changed page; their cursors target the old diff.
-      return { key: scopeKey, revision, cursor, slices: [...slices.slice(0, index), next] };
+      return {
+        key: scopeKey,
+        revision,
+        cursor,
+        slices: [...slices.slice(0, index), next],
+        bypassCache: true,
+      };
     });
   }
   const refreshFirstDiffPage = useAtomRefresh(
@@ -777,7 +814,7 @@ function PullRequestCodeTab({
     refreshFilesViewed();
     // A new key already starts its own query, including any expanded withheld files.
     if (!force && revision !== null && (previous.revision !== revision || !retryDiff)) return;
-    setSliceState((previous) => ({ ...previous, cursor: null }));
+    setSliceState((previous) => ({ ...previous, cursor: null, refresh: "waiting" }));
     refreshFirstDiffPage();
     refreshWithheldFiles();
   }, [
@@ -1134,13 +1171,18 @@ function PullRequestCodeTab({
 
   // Do not re-arm the visible sentinel after failure; it would retry indefinitely.
   const canLoadNextSlice =
+    !refresh &&
     nextCursor !== null &&
     nextCursor !== cursor &&
     !diffQuery.isPending &&
     diffQuery.error === null;
   const loadNextSlice = () => {
-    if (nextCursor === null) return;
-    setSliceState((previous) => ({ ...previous, cursor: nextCursor }));
+    if (!canLoadNextSlice || nextCursor === null) return;
+    setSliceState((previous) => ({
+      ...previous,
+      cursor: nextCursor,
+      refresh: previous.bypassCache ? "request" : undefined,
+    }));
   };
   const codeViewScroll = useCodeViewScrollRestore(
     scopeKey,
@@ -1612,7 +1654,7 @@ function PullRequestCodeTab({
   };
   const toolbar = (
     <div className="@container flex h-10 min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-4 text-xs text-muted-foreground">
-      {diffQuery.error && loadedSlices.length > 0 && cursor === null ? (
+      {diffQuery.error && loadedSlices.some((slice) => slice.cursor === cursor) ? (
         <Button variant="outline" size="xs" onClick={() => diffQuery.refresh()}>
           <T>Refresh failed. Retry</T>
         </Button>
@@ -2281,7 +2323,9 @@ function PullRequestCodeTab({
                       size="xs"
                       variant="outline"
                       className="w-full"
-                      disabled={diffQuery.isPending}
+                      disabled={
+                        diffQuery.isPending || (refresh !== undefined && diffQuery.error === null)
+                      }
                       onClick={diffQuery.error !== null ? () => diffQuery.refresh() : loadNextSlice}
                     >
                       {diffQuery.error !== null
