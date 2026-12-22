@@ -36,7 +36,8 @@ const diffAtoms = await vi.hoisted(async () => {
     truncated: false,
     nextCursor: null,
   };
-  const pagedDiffAtom = Atom.family((shortPages: boolean) => {
+  const pagedDiffAtom = Atom.family((_environmentId: string) => {
+    const shortPages = mocks.shortPages;
     const pages: Record<string, PullRequestDiffResult> = {
       first: {
         patch: Array.from({ length: shortPages ? 2 : 40 }, (_, index) =>
@@ -205,14 +206,16 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
     pullRequestEnvironment: {
       ...actual.pullRequestEnvironment,
       diff: (({
+        environmentId,
         input,
       }: {
+        environmentId: string;
         input: { cursor?: string; commit?: string; cacheRevision?: string };
       }) => {
         mocks.diffCommits.push(input.commit);
         if (mocks.failRefresh || input.cacheRevision === "failed") return diffAtoms.failed;
         if (mocks.context) return diffAtoms.contextAtom(mocks.context);
-        if (mocks.paged) return pagedDiffAtom(mocks.shortPages)(input.cursor ?? "first");
+        if (mocks.paged) return pagedDiffAtom(environmentId)(input.cursor ?? "first");
         if (mocks.onlyTestFiles) return onlyTestFilesDiffAtom;
         if (mocks.whitespaceOnly) return whitespaceOnlyDiffAtom;
         if (mocks.withLeadingSpaceFile) return leadingSpaceDiffAtom;
@@ -378,17 +381,32 @@ it("retains the loaded diff on a failed refresh of the same comparison", async (
   await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
 });
 
-it("refreshes cached later pages even when the first page stays identical", async () => {
-  const { tab } = setup({ paged: true });
-  mocks.shortPages = true;
-  const container = pagedContainer();
-  await using screen = await render(tab(0), { container });
-  await expect.element(screen.getByText("late.ts", { exact: true }).first()).toBeInTheDocument();
-  mocks.refreshed = true;
-  await screen.rerender(tab(1));
-  await expect.element(screen.getByText("updated.ts", { exact: true }).first()).toBeInTheDocument();
-  await expect.element(screen.getByText("late.ts", { exact: true })).not.toBeInTheDocument();
-});
+it.each([false, true])(
+  "refreshes cached later pages when page one stays identical (remounted %s)",
+  async (remount) => {
+    const { tab } = setup({ paged: true });
+    mocks.shortPages = true;
+    const container = pagedContainer();
+    await using screen = await render(tab(0), { container });
+    await expect.element(screen.getByText("late.ts", { exact: true }).first()).toBeInTheDocument();
+    if (remount) {
+      await screen.rerender(<div />);
+      mocks.holdNextPage = true;
+      await screen.rerender(tab(0));
+      await expect
+        .element(screen.getByText("early-0.ts", { exact: true }).first())
+        .toBeInTheDocument();
+      await expect.element(screen.getByText("late.ts", { exact: true })).not.toBeInTheDocument();
+    }
+    mocks.refreshed = true;
+    await screen.rerender(tab(1));
+    if (remount) await screen.rerender(tab(1, { path: "updated.ts", nonce: 1 }));
+    await expect
+      .element(screen.getByText("updated.ts", { exact: true }).first())
+      .toBeInTheDocument();
+    await expect.element(screen.getByText("late.ts", { exact: true })).not.toBeInTheDocument();
+  },
+);
 
 it("keeps the diff after a refresh that brings back the same page", async () => {
   const { tab } = setup({ paged: false });

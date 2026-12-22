@@ -729,7 +729,7 @@ function PullRequestCodeTab({
         const following = slices[index + 1];
         return following
           ? { ...previous, cursor: following.cursor, refresh: "request" }
-          : { ...previous, refresh: undefined };
+          : { ...previous, refresh: undefined, bypassCache: true };
       }
       // Drop later slices when replacing a changed page; their cursors target the old diff.
       return {
