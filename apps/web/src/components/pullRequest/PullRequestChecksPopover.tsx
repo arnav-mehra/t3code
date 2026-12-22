@@ -83,7 +83,11 @@ function ChecksBody({
                 status={check.queued && check.status === "pending" ? "queued" : check.status}
               />
               <SharedTooltipTrigger
-                render={<span className="min-w-0 flex-1 truncate">{check.name}</span>}
+                render={
+                  <span dir="auto" className="min-w-0 flex-1 truncate">
+                    {check.name}
+                  </span>
+                }
                 label={check.description ?? check.name}
               />
               <span className="justify-self-end whitespace-nowrap text-muted-foreground">
