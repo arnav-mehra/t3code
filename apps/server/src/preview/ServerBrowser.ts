@@ -56,6 +56,7 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { appLinkUrl } from "@t3tools/shared/appLinks";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
+import { ignoredPreviewAlert } from "@t3tools/shared/previewAlerts";
 import { resolvePreviewViewport } from "@t3tools/shared/previewViewport";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -1551,6 +1552,10 @@ const make = Effect.gen(function* () {
       });
     });
     page.on("dialog", (dialog) => {
+      if (dialog.type() === "alert" && dialog.message() === ignoredPreviewAlert(page.url())) {
+        void dialog.dismiss().catch(constVoid);
+        return;
+      }
       // Closing is already decided, so an unsaved-changes guard must not keep the page open.
       if (tab.closing && dialog.type() === "beforeunload") {
         void dialog.accept().catch(constVoid);

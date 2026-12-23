@@ -1,3 +1,4 @@
+import { ignoredPreviewAlert } from "@t3tools/shared/previewAlerts";
 import { getElementContext } from "react-grab/primitives";
 
 import { installPasskeyBridge } from "./PasskeyBridge.ts";
@@ -14,6 +15,14 @@ export interface PageWorldHost {
  * returns is page-controlled data.
  */
 export function installPageWorld(host: PageWorldHost) {
+  // Native Electron alerts can interrupt another chat before an agent attaches.
+  const ignored = ignoredPreviewAlert(window.location.href);
+  if (ignored !== null) {
+    const alert = window.alert.bind(window);
+    window.alert = (...args) => {
+      if (args[0] !== ignored) alert(...args);
+    };
+  }
   if (host.invokePasskey) installPasskeyBridge(host.invokePasskey);
   return {
     elementContext: async (element: Element) => {

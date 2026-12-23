@@ -2459,6 +2459,43 @@ it.effect(
     ).pipe(Effect.provide(layer)),
 );
 
+it.effect("ignores only the local backend startup alert and leaves other dialogs pending", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const page = contexts[0]!.page;
+      const startup = "Failed connecting to local server";
+      const show = (type: string, message: string) => {
+        const dialog = {
+          type: () => type,
+          message: () => message,
+          defaultValue: () => "",
+          accept: vi.fn(async () => {}),
+          dismiss: vi.fn(async () => {}),
+        };
+        page.emit("dialog", dialog);
+        return dialog;
+      };
+      const status = () =>
+        broker.invoke<PreviewAutomationStatus>({ scope, tabId, operation: "status", input: {} });
+      page.commit("http://localhost:3000/");
+      expect(show("alert", startup).dismiss).toHaveBeenCalledTimes(1);
+      expect((yield* status()).dialog).toBeNull();
+      for (const [url, type, message] of [
+        ["http://localhost:3000/", "confirm", startup],
+        ["http://127.0.0.1:3000/", "alert", "Payment failed"],
+        ["https://localhost.example.com/", "alert", startup],
+      ] as const) {
+        page.commit(url);
+        const dialog = show(type, message);
+        expect((yield* status()).dialog).toMatchObject({ type, message });
+        expect(dialog.dismiss).not.toHaveBeenCalled();
+        yield* broker.invoke({ scope, tabId, operation: "dialog", input: { accept: false } });
+      }
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
 it.effect("reports a pending dialog without evaluating the page and resolves it explicitly", () =>
   Effect.scoped(
     Effect.gen(function* () {

@@ -120,6 +120,7 @@
     "./relayClient": "./src/relayClient.ts",
     "./relayTracing": "./src/relayTracing.ts",
     "./preview": "./src/preview.ts",
+    "./previewAlerts": "./src/previewAlerts.ts",
     "./previewViewport": "./src/previewViewport.ts",
     "./mediaPreview": "./src/mediaPreview.ts",
     "./filePreview": "./src/filePreview.ts",
