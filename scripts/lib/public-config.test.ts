@@ -15,6 +15,22 @@ afterEach(() => {
 });
 
 describe("loadRepoEnv", () => {
+  it("enables public Connect on a fresh build without mixing in custom deployments", () => {
+    const repoRoot = makeTemporaryDirectory();
+    const defaults = loadRepoEnv({ repoRoot, baseEnv: {} });
+    expect(defaults.VITE_T3CODE_RELAY_URL).toBe("https://relay.t3.codes");
+    expect(defaults.T3CODE_CLERK_PUBLISHABLE_KEY).toMatch(/^pk_live_/);
+    expect(defaults.VITE_CLERK_JWT_TEMPLATE).toBe("t3-relay");
+    expect(defaults.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID).toBeTruthy();
+    const disabled = loadRepoEnv({ repoRoot, baseEnv: { T3CODE_CONNECT_DEFAULTS: "0" } });
+    expect(disabled.VITE_CLERK_PUBLISHABLE_KEY).toBeUndefined();
+    const custom = loadRepoEnv({
+      repoRoot,
+      baseEnv: { VITE_T3CODE_RELAY_URL: "https://example.org" },
+    });
+    expect(custom.T3CODE_CLERK_PUBLISHABLE_KEY).toBeUndefined();
+  });
+
   it("applies process, root local, and root precedence in that order", () => {
     const repoRoot = makeTemporaryDirectory();
     NodeFS.writeFileSync(

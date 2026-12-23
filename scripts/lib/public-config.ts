@@ -30,7 +30,24 @@ export function loadRepoEnv({
 } = {}): Record<string, string | undefined> {
   const rootEnv = readEnvFile(NodePath.join(repoRoot, ".env"));
   const localEnv = readEnvFile(NodePath.join(repoRoot, ".env.local"));
-  const config = resolvePublicConfig(baseEnv, localEnv, rootEnv);
+  const sources = [baseEnv, localEnv, rootEnv];
+  const configured = resolvePublicConfig(...sources);
+  // Keep a custom identity provider and relay together, even during partial setup.
+  const useDefaults =
+    firstNonEmpty(sources, "T3CODE_CONNECT_DEFAULTS") !== "0" &&
+    !configured.clerkPublishableKey &&
+    !configured.clerkJwtTemplate &&
+    !configured.clerkCliOAuthClientId &&
+    !configured.relayUrl;
+  const config = useDefaults
+    ? {
+        ...configured,
+        clerkPublishableKey: "pk_live_Y2xlcmsudDMuY29kZXMk",
+        clerkJwtTemplate: "t3-relay",
+        clerkCliOAuthClientId: "hzxSgY2cH10sDU2r",
+        relayUrl: "https://relay.t3.codes",
+      }
+    : configured;
 
   return {
     ...rootEnv,
