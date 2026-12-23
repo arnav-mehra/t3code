@@ -4408,6 +4408,47 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose });
   }
 
+  // Locally installed directory builds can opt into a stable identity across
+  // rebuilds. Only the public DER certificate lives on disk. The private key
+  // stays in the user's Keychain. Leave release signing and installers alone.
+  if (
+    hostPlatform === "darwin" &&
+    options.platform === "mac" &&
+    options.target === "dir" &&
+    !options.signed
+  ) {
+    const certificate = path.join(
+      yield* HostProcess.HomeDirectory,
+      "Library/Application Support/T3 Local Signing/signing.cer",
+    );
+    if (yield* fs.exists(certificate)) {
+      const identity = new NodeCrypto.X509Certificate(
+        yield* fs.readFile(certificate),
+      ).fingerprint.replaceAll(":", "");
+      const appName = resolveDesktopProductName(appVersion) + ".app";
+      let signed = false;
+      for (const entry of yield* fs.readDirectory(stageDistDir)) {
+        if (!entry.startsWith("mac")) continue;
+        const bundle = path.join(stageDistDir, entry, appName);
+        if (!(yield* fs.exists(bundle))) continue;
+        yield* Effect.log(
+          "[desktop-artifact] Signing local macOS app with Keychain identity " + identity,
+        );
+        for (const args of [
+          ["--force", "--sign", identity, "--timestamp=none", bundle],
+          ["--verify", "--deep", "--strict", bundle],
+        ]) {
+          yield* runCommand(ChildProcess.make("/usr/bin/codesign", args), {
+            label: "codesign local macOS build",
+            verbose: options.verbose,
+          });
+        }
+        signed = true;
+      }
+      if (!signed) return yield* new MacPackagedAppMissingError({ stageDistDir });
+    }
+  }
+
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(
     stageDistDir,
     options.outputDir,
