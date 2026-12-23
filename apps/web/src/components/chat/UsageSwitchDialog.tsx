@@ -19,6 +19,7 @@ import {
   DialogFooter,
   DialogPanel,
 } from "../ui/dialog";
+import { useUsageSwitchBatch } from "./useUsageSwitchBatch";
 import { automaticUsageSwitch, usageSwitchOptions } from "./usageSwitch";
 
 const dismissed = new Set<string>();
@@ -77,7 +78,17 @@ export function UsageSwitchDialog(props: {
   if (dismissed.has(key)) return null;
   if (!options.length) return null;
   return (
-    <SwitchPrompt key={key} notice={key} source={source} options={options} select={props.select} />
+    <SwitchPrompt
+      key={key}
+      environmentId={props.environmentId}
+      threadKey={props.threadKey}
+      model={model}
+      now={now}
+      notice={key}
+      source={source}
+      options={options}
+      select={props.select}
+    />
   );
 }
 
@@ -108,17 +119,33 @@ function AutoSelect({
 }
 
 function SwitchPrompt({
+  environmentId,
+  threadKey,
+  model,
+  now,
   notice,
   source,
   options,
   select,
 }: {
+  environmentId: string;
+  threadKey: string | undefined;
+  model: string;
+  now: number;
   notice: string;
   source: ProviderInstanceEntry;
   options: ReturnType<typeof usageSwitchOptions>;
   select: (id: ProviderInstanceId, model: string) => void;
 }) {
   const gt = useGT();
+  const { targets, switchAll } = useUsageSwitchBatch(
+    environmentId,
+    source,
+    model,
+    now,
+    threadKey,
+    () => dismissed.delete(notice),
+  );
   const [open, setOpen] = useState(true);
   const idOf = (option: (typeof options)[number]) =>
     JSON.stringify([option.entry.instanceId, option.model.slug]);
@@ -140,10 +167,17 @@ function SwitchPrompt({
         <DialogHeader>
           <DialogTitle>{gt`${{ provider: source.displayName }} reached its usage limit`}</DialogTitle>
           <DialogDescription>
-            <T>
-              Switch for your next message? Your draft stays here. Sending a message may share this
-              conversation with the selected provider.
-            </T>
+            {targets.length ? (
+              <T>
+                Switch active chats on this account. Chats stopped by the limit will resume and may
+                share their history with the selected provider. Running turns will finish first.
+              </T>
+            ) : (
+              <T>
+                Switch for your next message? Your draft stays here. Sending a message may share
+                this conversation with the selected provider.
+              </T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -160,6 +194,18 @@ function SwitchPrompt({
               </option>
             ))}
           </select>
+          {targets.length > 0 && (
+            <details className="mt-3 text-xs text-muted-foreground">
+              <summary className="cursor-pointer">{gt`Active chats (${{ count: targets.length }})`}</summary>
+              <ul className="mt-2 max-h-36 overflow-y-auto">
+                {targets.map((thread) => (
+                  <li key={thread.id} className="truncate py-0.5">
+                    {thread.title}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" onClick={close}>
@@ -170,10 +216,14 @@ function SwitchPrompt({
             onClick={() => {
               if (!selected) return;
               close();
-              select(selected.entry.instanceId, selected.model.slug);
+              void switchAll(selected);
+              // A new local draft has no server shell to switch yet.
+              if (!targets.some((thread) => thread.id === threadKey)) {
+                select(selected.entry.instanceId, selected.model.slug);
+              }
             }}
           >
-            <T>Switch model</T>
+            {targets.length ? <T>Switch and resume</T> : <T>Switch model</T>}
           </Button>
         </DialogFooter>
       </DialogPopup>
