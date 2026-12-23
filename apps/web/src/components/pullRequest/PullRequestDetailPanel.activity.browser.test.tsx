@@ -211,7 +211,7 @@ const renderPanel = (number: number, background: boolean) => (
   </BackgroundThreadContext>
 );
 
-it("keeps the PR header expanded in Comments and updates checks across tabs", async () => {
+it("keeps the PR header expanded in Summary and Comments and updates checks across tabs", async () => {
   const detail = makeDetail(42);
   const check = { name: "CI", status: "pending", description: null, url: null } as const;
   const atom = Atom.make<AsyncResult.AsyncResult<PullRequestDetail, unknown>>(
@@ -230,17 +230,23 @@ it("keeps the PR header expanded in Comments and updates checks across tabs", as
   const status = screen.container.querySelector('nav [aria-label^="Checks:"]');
   expect(status).toBeVisible();
   const before = status?.getAttribute("aria-label");
-  await userEvent.click(screen.getByRole("button", { name: "Comments", exact: true }));
-  const scroller = screen.container.querySelector<HTMLElement>(
-    "[data-pull-request-comments-scroll]",
-  )!;
-  Object.defineProperty(scroller, "scrollTop", { value: 2000, configurable: true });
-  await act(() => {
-    scroller.dispatchEvent(new Event("scroll"));
-  });
-  const title = screen.container.querySelector("h1");
-  expect(title).toBeVisible();
-  expect(title?.closest("[inert]")).toBeNull();
+  for (const tab of ["Summary", "Comments", "Summary"] as const) {
+    await userEvent.click(screen.getByRole("button", { name: tab, exact: true }));
+    const scroller = screen.container.querySelector<HTMLElement>(
+      `[data-pull-request-${tab.toLowerCase()}-scroll]`,
+    )!;
+    Object.defineProperty(scroller, "scrollTop", {
+      value: 2000,
+      configurable: true,
+      writable: true,
+    });
+    await act(() => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    const title = screen.container.querySelector("h1");
+    expect(title).toBeVisible();
+    expect(title?.closest("[inert]")).toBeNull();
+  }
   await act(() => {
     appAtomRegistry.set(
       atom,

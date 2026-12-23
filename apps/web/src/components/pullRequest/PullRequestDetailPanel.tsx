@@ -2371,9 +2371,8 @@ export function PullRequestDetailPanel({
       <div
         className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
         onScrollCapture={(event) => {
-          // Comments can restore a deep scroll position as the tab opens.
-          // Keep the PR header visible while reading the discussion.
-          if (tab === "comments") return;
+          // Reading or restoring a long description or discussion keeps the PR header visible.
+          if (tab === "summary" || tab === "comments") return;
           const scroller = scrollerByTab.current[tab];
           if (event.target !== scroller || scroller === null || scroller === undefined) return;
           const top = scroller.scrollTop;
