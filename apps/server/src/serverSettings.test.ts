@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  CodexSettings,
   DEFAULT_SERVER_SETTINGS,
   type ManagedPolicyDocument,
   ModelSelection,
@@ -50,6 +51,7 @@ const decodePreHttpUsageLimitSources = Schema.decodeUnknownSync(
 );
 
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
+const decodeCodexSettings = Schema.decodeUnknownSync(CodexSettings);
 const decodeServerSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings));
 const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch);
 
@@ -413,6 +415,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         });
         assert.equal(edited.observability.otlpTracesUrl, "https://otel.example/v1/traces");
       }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("isolates new Codex logins even when a removed instance id is reused", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const instanceId = ProviderInstanceId.make("codex_2");
+      const driver = ProviderDriverKind.make("codex");
+      const create = (config: unknown) =>
+        service.updateProviderInstance({
+          operation: "create",
+          instanceId,
+          instance: { driver, config },
+        });
+      const readHome = (settings: ServerSettings) =>
+        decodeCodexSettings(settings.providerInstances[instanceId]?.config).homePath;
+      const first = readHome(yield* create({ setupMode: "existing" }));
+      assert.isNotEmpty(first);
+      assert.equal(readHome(yield* service.getSettings), first);
+      yield* service.updateProviderInstance({ operation: "remove", instanceId });
+      const second = readHome(yield* create({ homePath: " " }));
+      assert.isNotEmpty(second);
+      assert.notEqual(second, first);
+      yield* service.updateProviderInstance({ operation: "remove", instanceId });
+      assert.equal(readHome(yield* create({ homePath: "~/.codex-work" })), "~/.codex-work");
+    }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect("keeps an external settings edit that the watcher has not reloaded yet", () =>
