@@ -58,6 +58,7 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -71,6 +72,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
@@ -236,6 +238,7 @@ const boxProjects: ReadonlyArray<Project> = [
 ];
 
 interface BoxOptions {
+  readonly launches?: DelegateLaunches.DelegateLaunches["Service"];
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly workspaceRoot?: string;
 }
@@ -782,6 +785,11 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer),
+    Layer.provide(
+      options?.launches
+        ? Layer.succeed(DelegateLaunches.DelegateLaunches, options.launches)
+        : Layer.empty,
+    ),
     Layer.provide(layerBoxThreads),
     Layer.provide(layerBoxLaunches),
     Layer.provide(
@@ -1211,6 +1219,71 @@ const setupDelegation = (options?: {
     yield* seedParent(a, options?.parentModelSelection);
     return { thread, b, offers, database, a };
   });
+
+it.effect("reports a usage hold on the box only while the delegated attempt is queued", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      const { thread, a } = yield* setupDelegation({ box: { launches } });
+      const delegated = yield* delegateToBox(a);
+      yield* Ref.set(thread.status, "starting");
+      const status = () => a.call("task_status", { taskId: delegated.taskId });
+      const resetAt = "2099-12-26T21:58:00.000Z";
+      yield* launches.observe(instanceId, {
+        id: TurnItemId.make("limit"),
+        providerThreadId: null,
+        startedAt: null,
+        status: "failed",
+        updatedAt: yield* DateTime.now,
+        failure: {
+          class: "usage_limit",
+          code: "usageLimitExceeded",
+          message: "Limit reached",
+          retryable: null,
+          resetAt,
+        },
+      });
+      const before = yield* status();
+      const held = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const queued = yield* Deferred.make<void>();
+          yield* launches
+            .acquire(
+              instanceId,
+              parentThreadId,
+              RunAttemptId.make("attempt:box"),
+              { capacity: 1, release: Deferred.succeed(queued, undefined) },
+              modelSelection.model,
+            )
+            .pipe(Effect.forkScoped);
+          yield* Deferred.await(queued);
+          return yield* status();
+        }),
+      );
+      const released = yield* status();
+      yield* Ref.set(thread.status, "completed");
+      yield* Deferred.succeed(thread.finished, undefined);
+      yield* taskResult(a, delegated.taskId);
+      expect(held.structuredContent).toMatchObject({
+        status: "waiting",
+        waitingFor: { type: "usage_limit", resetAt },
+        workState: "working",
+        summary: null,
+      });
+      for (const response of [before, released]) {
+        expect(response.structuredContent).toMatchObject({ status: "starting" });
+        expect(response.structuredContent).not.toHaveProperty("waitingFor");
+      }
+    }),
+  ).pipe(
+    Effect.provide(
+      Layer.merge(
+        DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+        NodeHttpServer.layerTest,
+      ),
+    ),
+  ),
+);
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
   Effect.scoped(

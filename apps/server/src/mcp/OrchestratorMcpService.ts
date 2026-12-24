@@ -105,6 +105,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
@@ -1597,6 +1598,14 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const launches = Option.getOrUndefined(
+    yield* Effect.serviceOption(DelegateLaunches.DelegateLaunches),
+  );
+  const launchWait = (run: OrchestrationV2Run | undefined, now: number) => {
+    if (run?.status !== "starting" || run.activeAttemptId === null) return undefined;
+    const resetAt = launches?.usageLimitResetAt(run.activeAttemptId, now);
+    return resetAt === undefined ? undefined : { type: "usage_limit" as const, resetAt };
+  };
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2332,6 +2341,8 @@ const make = Effect.gen(function* () {
         instanceId: task.providerInstanceId,
         model: task.model,
       };
+    const waitingFor =
+      status === "starting" ? launchWait(executionRun, yield* Clock.currentTimeMillis) : undefined;
     const result = {
       taskId: task.id,
       childThreadId: task.childThreadId,
@@ -2341,7 +2352,8 @@ const make = Effect.gen(function* () {
       ),
       childRunId: childRun?.id ?? null,
       childNodeId: task.id,
-      status,
+      status: waitingFor ? "waiting" : status,
+      ...(waitingFor && { waitingFor }),
       workState,
       hasPendingChildRuns: hasPendingChildRuns(childControls, childRun),
       providerInstanceId: modelSelection.instanceId,
@@ -2485,9 +2497,10 @@ const make = Effect.gen(function* () {
     waitTimedOut: boolean,
     acknowledgeTerminal: boolean,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+    const remoteRun = task.result === null ? yield* remoteDelegation.runStatus(scope, task) : null;
     const status: OrchestratorMcpDelegateTaskResult["status"] =
       task.result === null
-        ? (yield* remoteDelegation.runStatus(scope, task)) === "starting"
+        ? remoteRun?.status === "starting"
           ? "starting"
           : "running"
         : task.status === "completed" ||
@@ -2541,7 +2554,8 @@ const make = Effect.gen(function* () {
           }),
       childRunId: null,
       childNodeId: task.id,
-      status,
+      status: remoteRun?.waitingFor ? "waiting" : status,
+      ...(remoteRun?.waitingFor && { waitingFor: remoteRun.waitingFor }),
       workState: terminal ? "result_available" : "working",
       hasPendingChildRuns: false,
       providerInstanceId: task.providerInstanceId,
@@ -4191,13 +4205,14 @@ const make = Effect.gen(function* () {
         input.afterPosition === undefined &&
         input.itemId === undefined &&
         (input.beforePosition === undefined || input.beforePosition >= timeline.totalItems);
+      const now = yield* Clock.currentTimeMillis;
       const thread = threadDetail(
         scope,
         target,
         runCount,
         timeline.totalItems,
         shell,
-        yield* Clock.currentTimeMillis,
+        now,
         firstPage,
       );
       const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
@@ -4207,7 +4222,10 @@ const make = Effect.gen(function* () {
           : target.runs
               .toSorted((left, right) => right.ordinal - left.ordinal)
               .slice(0, effectiveRunLimit)
-              .map((run) => threadRun(target, run));
+              .map((run) => {
+                const waitingFor = launchWait(run, now);
+                return { ...threadRun(target, run), ...(waitingFor && { waitingFor }) };
+              });
       const { items, start } = timelineItemsWithinBudget(
         {
           thread,

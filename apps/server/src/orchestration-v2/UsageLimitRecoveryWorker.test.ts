@@ -418,6 +418,13 @@ describe("limitRecoveryCommand arming", () => {
               .pipe(Effect.forkScoped);
             yield* Deferred.await(parked);
             yield* TestClock.adjust("59 seconds");
+            const siblingId = siblings.find((item) => item.id !== task.id)!.id;
+            const waiting = yield* service.taskStatus(scope, siblingId);
+            assert.equal(waiting.status, "waiting");
+            assert.deepEqual(waiting.waitingFor, {
+              type: "usage_limit",
+              resetAt: DateTime.formatIso(DateTime.add(now, { minutes: 1 })),
+            });
             yield* orchestrator.dispatch(sibling);
             assert.deepEqual(
               (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.map(
@@ -427,7 +434,7 @@ describe("limitRecoveryCommand arming", () => {
             );
             assert.lengthOf(turns, 2);
             yield* service.cancelTask(scope, {
-              taskId: siblings.find((item) => item.id !== task.id)!.id,
+              taskId: siblingId,
               clientRequestId: "cancel-waiting",
             });
             yield* Fiber.join(start);
