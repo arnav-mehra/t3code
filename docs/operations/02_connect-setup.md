@@ -4,7 +4,7 @@ Deployment and client configuration for T3 Connect. See [T3 Connect](../internal
 
 ## Public application configuration
 
-T3 Connect is disabled in a fresh clone. Copy `.env.example` to `.env` for production, or set these public identifiers in `.env` / `.env.local` (process env > `.env.local` > `.env`):
+Fresh builds use the public T3 Connect deployment. To build offline, set `T3CODE_CONNECT_DEFAULTS=0` and omit all Connect identifiers. To use your own deployment, set all four public identifiers in `.env` / `.env.local` (process env > `.env.local` > `.env`):
 
 ```dotenv
 T3CODE_CLERK_PUBLISHABLE_KEY=<publishable key>

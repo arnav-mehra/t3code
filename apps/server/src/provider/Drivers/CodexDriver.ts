@@ -17,7 +17,8 @@ import * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import { resolveCommandPath } from "@t3tools/shared/shell";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import type * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
 import { makeCodexTextGeneration } from "../../textGeneration/CodexTextGeneration.ts";
@@ -164,6 +165,45 @@ function withCodexNativeLatestVersion(
   };
 }
 
+// Store installs expose the desktop launcher, but not the bundled CLI, on PATH.
+// Resolve the registered package on each driver creation so Store updates can move it.
+const resolveCodexBinary = Effect.fn("CodexDriver.resolveCodexBinary")(function* (
+  binary: string,
+  env: NodeJS.ProcessEnv,
+) {
+  if (binary !== "codex" || !(yield* HostProcess.isWindows)) return binary;
+  if (yield* resolveCommandPath(binary, { env })) return binary;
+  const host = yield* HostProcess.Environment;
+  const systemRoot = host.SystemRoot ?? host.SYSTEMROOT;
+  if (!systemRoot) return binary;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const powershell = path.join(
+    systemRoot,
+    "System32",
+    "WindowsPowerShell",
+    "v1.0",
+    "powershell.exe",
+  );
+  const location = yield* spawner
+    .string(
+      ChildProcess.make(powershell, [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-AppxPackage -Name OpenAI.Codex | Where-Object PackageFamilyName -eq OpenAI.Codex_2p2nqsd0c76g0 | Select-Object -First 1 -ExpandProperty InstallLocation",
+      ]),
+    )
+    .pipe(
+      Effect.timeout("5 seconds"),
+      Effect.orElseSucceed(() => ""),
+    );
+  const root = location.trim();
+  if (!path.isAbsolute(root)) return binary;
+  const candidate = path.join(root, "app", "resources", "codex.exe");
+  return (yield* resolveCommandPath(candidate, { env })) ?? binary;
+});
+
 export type CodexDriverEnv =
   | CodexAdapterDriverEnv
   | ProviderHost.ProviderHost
@@ -272,7 +312,10 @@ export const CodexDriver: ProviderDriver<
     const effectiveConfig = {
       ...config,
       enabled,
-      binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
+      binaryPath: yield* resolveCodexBinary(
+        expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
+        instanceEnv,
+      ),
       homePath: homeLayout.effectiveHomePath ?? "",
       launchArgs: codexHomeLaunchArgs(pathService, homeLayout, config.launchArgs),
     } satisfies CodexSettings;
@@ -312,7 +355,7 @@ export const CodexDriver: ProviderDriver<
             accentColor,
             environment,
             enabled,
-            config: homeConfig,
+            config: { ...homeConfig, binaryPath: effectiveConfig.binaryPath },
           },
           {
             onUsageLimits: (update) => snapshot.applyUsageLimits(update),

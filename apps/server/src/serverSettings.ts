@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   DEFAULT_SERVER_SETTINGS,
   type McpServerName,
@@ -256,6 +258,33 @@ function withoutUnknownSecretProviderConfigs(
       return [id, envelope];
     }),
   ) as ServerSettings["secretProviders"];
+}
+
+// A blank home uses the CLI login. Allocate once on creation so edits keep the
+// same account and reusing a removed instance id cannot revive its credentials.
+function needsPrivateCodexHome(mutation: ProviderInstanceMutation): boolean {
+  if (
+    mutation.operation !== "create" ||
+    mutation.instance.driver !== "codex" ||
+    mutation.instanceId === defaultInstanceIdForDriver(mutation.instance.driver)
+  ) {
+    return false;
+  }
+  const { instance } = mutation;
+  const config = instance.config ?? {};
+  if (
+    !Predicate.isObject(config) ||
+    Array.isArray(config) ||
+    config.setupMode === "managed" ||
+    (typeof config.homePath === "string" && config.homePath.trim()) ||
+    (typeof config.shadowHomePath === "string" && config.shadowHomePath.trim()) ||
+    instance.environment?.some(
+      ({ name, value }) => name === "CODEX_HOME" && (typeof value !== "string" || value.trim()),
+    )
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function applyProviderInstanceMutation(
@@ -1020,7 +1049,7 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
-  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const { settingsPath, stateDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
@@ -1845,7 +1874,30 @@ const make = Effect.gen(function* () {
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
           const patched = applyServerSettingsPatch(current, patch);
-          return applyProviderInstanceMutation(patched, mutation);
+          if (mutation.operation !== "create" || !needsPrivateCodexHome(mutation)) {
+            return applyProviderInstanceMutation(patched, mutation);
+          }
+          const random = yield* SecureRandom.SecureRandom.pipe(Effect.provide(NodeCrypto.layer));
+          const id = yield* random.uuidV4().pipe(
+            Effect.mapError(
+              (cause) =>
+                new ServerSettingsError({
+                  settingsPath,
+                  operation: "create-provider-instance",
+                  providerInstanceId: mutation.instanceId,
+                  cause,
+                }),
+            ),
+          );
+          const homePath = pathService.join(stateDir, "providers", "codex", id, "home");
+          const { instance } = mutation;
+          return applyProviderInstanceMutation(patched, {
+            ...mutation,
+            instance: {
+              ...instance,
+              config: { ...(Predicate.isObject(instance.config) ? instance.config : {}), homePath },
+            },
+          });
         }),
       ),
     updateProjectMcpServer: (projectId, name, server) =>

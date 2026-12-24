@@ -312,19 +312,20 @@ function limit(account: Account, now: number, until = now) {
   });
 }
 
-function modelBlocked({ modelResets }: Account, model: string | undefined) {
-  return (
-    model &&
-    modelResets.size &&
-    (modelResets.has(model) ||
-      modelResets
-        .values()
-        .some(
-          ({ model: window }) =>
-            typeof window === "object" &&
-            (window.modelIds?.includes(model) ?? windowLimitsModel(window, model)),
-        ))
-  );
+function modelResetAt({ modelResets }: Account, model: string | undefined) {
+  if (!model || !modelResets.size) return 0;
+  let reset = 0;
+  for (const [id, hold] of modelResets) {
+    const window = hold.model;
+    if (
+      id === model ||
+      (typeof window === "object" &&
+        (window.modelIds?.includes(model) ?? windowLimitsModel(window, model)))
+    ) {
+      reset = Math.max(reset, hold.reset);
+    }
+  }
+  return reset;
 }
 
 function nextJob(account: Account, waiting: ReadonlySet<string>) {
@@ -333,7 +334,7 @@ function nextJob(account: Account, waiting: ReadonlySet<string>) {
   let retry: Job | undefined;
   for (const job of account.pending) {
     if (job.checkout && waiting.has(job.checkout)) continue;
-    if (modelBlocked(account, job.model)) continue;
+    if (modelResetAt(account, job.model)) continue;
     if (job.grantOrder !== undefined) {
       if (job.grantOrder < (retry?.grantOrder ?? Infinity)) retry = job;
       continue;
@@ -352,6 +353,7 @@ function nextJob(account: Account, waiting: ReadonlySet<string>) {
 export class DelegateLaunches extends Context.Service<
   DelegateLaunches,
   {
+    readonly usageLimitResetAt: (attemptId: RunAttemptId, now: number) => string | undefined;
     readonly quotaBlocks: Effect.Effect<readonly [ProviderInstanceId, string | null][]>;
     readonly acquire: (
       instanceId: ProviderInstanceId,
@@ -745,6 +747,17 @@ const make = Effect.gen(function* () {
   yield* dispatch.pipe(Effect.forever, Effect.forkScoped);
 
   return DelegateLaunches.of({
+    usageLimitResetAt(attemptId, now) {
+      for (const account of accounts.values()) {
+        for (const job of account.pending) {
+          if (job.attemptId !== attemptId) continue;
+          // A startup probe can also pause admission, but it is not a confirmed reset.
+          const reset = Math.max(account.quota?.reset ?? 0, modelResetAt(account, job.model));
+          return reset > now ? DateTime.formatIso(DateTime.makeUnsafe(reset)) : undefined;
+        }
+      }
+      return undefined;
+    },
     quotaBlocks: Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const blocked: [ProviderInstanceId, string | null][] = [];
@@ -762,7 +775,7 @@ const make = Effect.gen(function* () {
         for (const { slug, aliases = [] } of (yield* snapshot.getSnapshot).models)
           for (const model of [slug, ...aliases]) {
             const pool = accounts.get(launchKey(key, model));
-            if (pool && (quotaDeadline(pool.quota) > now || modelBlocked(pool, model)))
+            if (pool && (quotaDeadline(pool.quota) > now || modelResetAt(pool, model)))
               blocked.push([instanceId, model]);
           }
       }
@@ -832,7 +845,7 @@ const make = Effect.gen(function* () {
             !launch ||
             launch.phase === "stale" ||
             account.quota?.reset ||
-            modelBlocked(account, model)
+            modelResetAt(account, model)
           )
             return false;
           if (launch.phase === "starting") return true;
