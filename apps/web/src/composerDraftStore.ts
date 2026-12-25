@@ -476,6 +476,13 @@ type LegacyPersistedComposerDraftStoreState = PersistedComposerDraftStoreState &
   LegacyStickyModelFields &
   LegacyV2StoreFields;
 
+const DraftSidebarPosition = Schema.Struct({
+  section: Schema.Literals(["active", "pinned", "draft"]),
+  orderKey: Schema.String,
+  afterRow: Schema.optionalKey(Schema.String),
+});
+const isDraftSidebarPosition = Schema.is(DraftSidebarPosition);
+
 const PersistedDraftThreadState = Schema.Struct({
   threadId: ThreadId,
   environmentId: Schema.String,
@@ -497,6 +504,7 @@ const PersistedDraftThreadState = Schema.Struct({
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   group: Schema.optionalKey(ThreadGroup),
   groupAtEnd: Schema.optionalKey(Schema.Boolean),
+  sidebarPosition: Schema.optionalKey(DraftSidebarPosition),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
@@ -617,6 +625,7 @@ export interface DraftSessionState {
    */
   group?: ThreadGroup;
   groupAtEnd?: boolean;
+  sidebarPosition?: typeof DraftSidebarPosition.Type;
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -699,6 +708,7 @@ interface ComposerDraftStoreState {
       /** Omitted keeps the draft's group. */
       group?: ThreadGroup | null;
       groupAtEnd?: boolean;
+      sidebarPosition?: typeof DraftSidebarPosition.Type;
     },
   ) => void;
   setProjectDraftThreadId: (
@@ -1849,6 +1859,7 @@ function createDraftThreadState(
     checkoutPullRequest?: DraftCheckoutPullRequest | null;
     group?: ThreadGroup | null;
     groupAtEnd?: boolean;
+    sidebarPosition?: typeof DraftSidebarPosition.Type;
   },
 ): DraftThreadState {
   const projectChanged =
@@ -1879,6 +1890,9 @@ function createDraftThreadState(
     projectChanged,
   );
   const group = options?.group === undefined ? existingThread?.group : options.group;
+  const sidebarPosition =
+    options?.sidebarPosition ??
+    (options?.group === undefined ? existingThread?.sidebarPosition : undefined);
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -1911,6 +1925,7 @@ function createDraftThreadState(
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
     ...(group ? { group } : {}),
+    ...(sidebarPosition ? { sidebarPosition } : {}),
     ...(group &&
     (options?.groupAtEnd ?? (options?.group === undefined && existingThread?.groupAtEnd))
       ? { groupAtEnd: true }
@@ -1980,6 +1995,9 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     sameThreadGroup(left.group, right.group) &&
     left.groupAtEnd === right.groupAtEnd &&
+    left.sidebarPosition?.section === right.sidebarPosition?.section &&
+    left.sidebarPosition?.orderKey === right.sidebarPosition?.orderKey &&
+    left.sidebarPosition?.afterRow === right.sidebarPosition?.afterRow &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -2175,6 +2193,9 @@ function normalizePersistedDraftThreads(
             }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
+        ...(isDraftSidebarPosition(candidateDraftThread.sidebarPosition)
+          ? { sidebarPosition: candidateDraftThread.sidebarPosition }
+          : {}),
         ...(candidateDraftThread.groupAtEnd === true ? { groupAtEnd: true } : {}),
         promotedTo,
       };
@@ -3034,6 +3055,9 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
+    ...(persistedDraftThread.sidebarPosition
+      ? { sidebarPosition: persistedDraftThread.sidebarPosition }
+      : {}),
     ...(persistedDraftThread.groupAtEnd === true ? { groupAtEnd: true } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3338,6 +3362,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
+              ...(existing.sidebarPosition ? { sidebarPosition: existing.sidebarPosition } : {}),
               ...(existing.groupAtEnd === true ? { groupAtEnd: true } : {}),
               promotedTo: existing.promotedTo ?? null,
             };

@@ -426,6 +426,8 @@ export function useComposerSend(input: ComposerSendInput) {
   const startThreadTurn = useOrchestrationCommand(startComposerTurn, {
     reportFailure: false,
   });
+  const pinDraft = useOrchestrationCommand(threadEnvironment.pin);
+  const orderDraft = useOrchestrationCommand(threadEnvironment.reorderActive);
   const uploadThreadFeedback = useOrchestrationCommand(threadEnvironment.uploadFeedback, {
     reportFailure: false,
   });
@@ -1777,6 +1779,15 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        // A draft has no server row to order until its first turn creates one.
+        const position = isLocalDraftThread && draftThread?.sidebarPosition;
+        if (position && position.section !== "draft") {
+          const place = position.section === "pinned" ? pinDraft : orderDraft;
+          void place({
+            environmentId,
+            input: { threadId: threadIdForSend, orderKey: position.orderKey },
+          });
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

@@ -91,6 +91,7 @@ import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
+import { availableDelegateAccount } from "@t3tools/shared/usageLimits";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -3404,7 +3405,7 @@ const make = Effect.gen(function* () {
         const route = settings.subagentRoutes[input.role ?? "general"];
         if (route) requestedTarget = { ...input.target, ...route };
       }
-      const target = yield* resolveTargetRechecking({
+      let target = yield* resolveTargetRechecking({
         parent,
         target: requestedTarget,
         providers,
@@ -3412,6 +3413,32 @@ const make = Effect.gen(function* () {
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
+      if (!isRetryOfAcceptedDelegation && !requestedTarget?.providerInstanceId) {
+        const alternate = availableDelegateAccount(
+          target.modelSelection,
+          providers,
+          yield* serverSettings.getSettings.pipe(
+            Effect.mapError(() =>
+              failure("orchestration_error", "Could not read account preferences."),
+            ),
+          ),
+          parent.thread.projectId,
+          yield* Clock.currentTimeMillis,
+          launches ? yield* launches.quotaBlocks : [],
+        );
+        if (alternate) {
+          target = yield* resolveTargetRechecking({
+            parent,
+            providers,
+            cwd: yield* parentWorkspaceCwd(parent),
+            target: {
+              ...requestedTarget,
+              providerInstanceId: alternate,
+              model: target.modelSelection.model,
+            },
+          });
+        }
+      }
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,

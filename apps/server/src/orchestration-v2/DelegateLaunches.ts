@@ -147,6 +147,7 @@ export interface LaunchSlot {
 }
 
 interface Job {
+  reserved?: boolean;
   readonly checkout: string | undefined;
   readonly instanceId: ProviderInstanceId;
   readonly model: string | undefined;
@@ -333,6 +334,7 @@ function nextJob(account: Account, waiting: ReadonlySet<string>) {
   const heads = new Map<ThreadId, Job>();
   let retry: Job | undefined;
   for (const job of account.pending) {
+    if (job.reserved) continue;
     if (job.checkout && waiting.has(job.checkout)) continue;
     if (modelResetAt(account, job.model)) continue;
     if (job.grantOrder !== undefined) {
@@ -353,6 +355,7 @@ function nextJob(account: Account, waiting: ReadonlySet<string>) {
 export class DelegateLaunches extends Context.Service<
   DelegateLaunches,
   {
+    readonly reserveHeld: (attemptId: RunAttemptId, now: number) => Effect.Effect<void> | undefined;
     readonly usageLimitResetAt: (attemptId: RunAttemptId, now: number) => string | undefined;
     readonly quotaBlocks: Effect.Effect<readonly [ProviderInstanceId, string | null][]>;
     readonly acquire: (
@@ -747,6 +750,20 @@ const make = Effect.gen(function* () {
   yield* dispatch.pipe(Effect.forever, Effect.forkScoped);
 
   return DelegateLaunches.of({
+    // Hold admission until the outbox has cancelled the old launch, even if a reset
+    // arrives in the middle of the command. A rejected command releases the same job.
+    reserveHeld(attemptId, now) {
+      for (const account of accounts.values()) {
+        for (const job of account.pending) {
+          if (job.attemptId !== attemptId || job.reserved) continue;
+          if (Math.max(account.quota?.reset ?? 0, modelResetAt(account, job.model)) <= now) return;
+          job.reserved = true;
+          return Effect.sync(() => {
+            delete job.reserved;
+          }).pipe(Effect.andThen(signal));
+        }
+      }
+    },
     usageLimitResetAt(attemptId, now) {
       for (const account of accounts.values()) {
         for (const job of account.pending) {

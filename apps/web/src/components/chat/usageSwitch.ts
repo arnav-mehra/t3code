@@ -1,24 +1,46 @@
+import { msg, type useMessages } from "gt-react";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
-import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
+import {
+  exhaustedUsageWindow,
+  sameUsageAccount,
+  planUsageWindows,
+  windowLimitsModel,
+} from "@t3tools/shared/usageLimits";
 import { getAppModelOptionsForInstance } from "../../modelSelection";
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
 
-function sameAccount(a: ProviderInstanceEntry, b: ProviderInstanceEntry) {
-  const left = a.snapshot,
-    right = b.snapshot;
-  const fingerprint = left.usageLimits?.credentialFingerprint;
-  if (fingerprint && fingerprint === right.usageLimits?.credentialFingerprint) return true;
-  if (a.driverKind !== b.driverKind) return false;
-  if (
-    left.auth.workspaceId &&
-    right.auth.workspaceId &&
-    left.auth.workspaceId !== right.auth.workspaceId
-  )
-    return false;
-  return Boolean(
-    (left.auth.profileId && left.auth.profileId === right.auth.profileId) ||
-    (left.auth.email && left.auth.email.toLowerCase() === right.auth.email?.toLowerCase()),
+export function accountUsage(
+  snapshot: ProviderInstanceEntry["snapshot"],
+  model: string,
+  now: number,
+  resolve: ReturnType<typeof useMessages>,
+) {
+  const windows = planUsageWindows(snapshot.driver, snapshot.usageLimits?.windows ?? []).filter(
+    (w) =>
+      w.usedPercent != null &&
+      (!w.modelIds || w.modelIds.includes(model)) &&
+      (!w.providerIds || w.providerIds.includes(model.split("/")[0]!)) &&
+      windowLimitsModel(w, model) &&
+      !(Date.parse(w.resetsAt ?? "") <= now),
   );
+  const window =
+    exhaustedUsageWindow(snapshot, now, model) ??
+    windows.toSorted((a, b) => (b.usedPercent ?? 0) - (a.usedPercent ?? 0))[0];
+  if (!window || window.usedPercent == null) return null;
+  const remaining = Math.max(0, 100 - window.usedPercent);
+  const reset = Date.parse(window.resetsAt ?? "");
+  const percent = new Intl.NumberFormat(undefined, {
+    style: "percent",
+    maximumFractionDigits: 1,
+  }).format(remaining / 100);
+  if (!Number.isFinite(reset)) return resolve(msg`${{ percent }} left`);
+  const date = new Date(reset).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return resolve(msg`${{ percent }} left · Resets ${{ date }}`);
 }
 
 // Approximate capability tiers only break ties when the exact model isn't offered.
@@ -50,7 +72,7 @@ export function usageSwitchOptions(
         (snapshot.usageLimits?.zeroSpendCap && !snapshot.usageLimits.windows.length) ||
         !isProviderInstancePickerReady(entry) ||
         snapshot.auth.status === "unauthenticated" ||
-        sameAccount(source, entry) ||
+        sameUsageAccount(source.snapshot, entry.snapshot) ||
         (workspaceLimit &&
           source.snapshot.auth.workspaceId &&
           source.snapshot.auth.workspaceId === snapshot.auth.workspaceId)

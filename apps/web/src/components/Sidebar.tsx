@@ -48,7 +48,11 @@ import {
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@t3tools/client-runtime/state/thread-list";
-import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  activeOrderKeyAt,
+  activeSortKeys,
+  sortSettledThreads,
+} from "@t3tools/client-runtime/state/thread-sort";
 import {
   pinnedThreadsByGroup,
   threadGroupPinTargets,
@@ -222,6 +226,7 @@ import {
   planSidebarThreadDrop,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
+  draftDropPosition,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
   resolveSidebarReorderableThreadKeys,
@@ -502,6 +507,139 @@ function deriveSidebarReorderKeys(input: {
     }
   }
   return { pinnedKeysById, activeKeysById, reorderableKeys };
+}
+
+type DraftOutline = Parameters<typeof SidebarThreadGroup>[0]["outline"];
+
+function useSidebarDraftLayout({
+  draftIds,
+  reorder,
+  draftGroups,
+  routeDraftIdForRows,
+  folders,
+  pinnedThreads,
+  outlines,
+  showThreadList,
+  allOrderedThreadKeys,
+  sectionByThreadKey,
+  routeRowThreadKey,
+}: {
+  draftIds: readonly DraftId[];
+  reorder: Parameters<typeof deriveSidebarReorderKeys>[0];
+  draftGroups: ReadonlyMap<string, DraftOutline>;
+  routeDraftIdForRows: string | null;
+  folders: boolean;
+  pinnedThreads: readonly EnvironmentThreadShell[];
+  outlines: ReadonlyMap<string, DraftOutline>;
+  showThreadList: boolean;
+  allOrderedThreadKeys: readonly string[];
+  sectionByThreadKey: ReadonlyMap<string, SidebarSection>;
+  routeRowThreadKey: string | null;
+}) {
+  const draftSessions = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
+  const { activeThreads } = reorder;
+  const { pinnedKeysById, activeKeysById, reorderableKeys } = deriveSidebarReorderKeys({
+    ...reorder,
+    enabled:
+      reorder.enabled || draftIds.some((id) => draftSessions[id]?.sidebarPosition !== undefined),
+  });
+  const draftsAfterRow = new Map<string, DraftId[]>();
+  const looseDraftKeys = new Map<string, string>();
+  const draftRows = new Map<string, Extract<SidebarListItem, { kind: "thread" }>>();
+  const draftOrder = (id: DraftId) =>
+    draftSessions[id]?.sidebarPosition?.orderKey ??
+    activeOrderKeyAt(Date.parse(draftSessions[id]!.createdAt));
+  for (const id of draftIds) {
+    const draft = draftSessions[id]!;
+    const heading = draft.group && draftGroups.get(draft.group.id);
+    if (heading?.collapsed && id !== routeDraftIdForRows) continue;
+    const position = folders ? undefined : draft.sidebarPosition;
+    const key = `draft:${id}`;
+    const section = heading?.section ?? (position?.section === "active" ? "active" : "pinned");
+    const ordered = position && position.section !== "draft" && (!draft.group || heading);
+    let anchor = heading?.id ?? "draft-sessions";
+    if (ordered && !heading?.collapsed) {
+      const pinned = section === "pinned";
+      const keys = pinned ? pinnedKeysById : activeKeysById;
+      const rows = heading?.members ?? (pinned ? pinnedThreads : activeThreads);
+      anchor = heading?.id ?? (pinned ? "pinned-header" : "active-placeholder");
+      for (const thread of rows) {
+        const row = threadShellKey(thread);
+        const outline = outlines.get(row);
+        if (row === position.afterRow && (heading || !outline)) {
+          anchor = row;
+          break;
+        }
+        if (!heading && outline) {
+          // A loose draft cannot split a group. Active always lists groups first.
+          const lead = keys.get(threadShellKey(outline.members[0]!));
+          if (!pinned || (lead && lead < position.orderKey)) anchor = row;
+        } else {
+          const orderKey = keys.get(row);
+          if (orderKey && orderKey < position.orderKey) anchor = row;
+        }
+      }
+    } else if (heading && !heading.collapsed && draft.groupAtEnd) {
+      anchor = threadShellKey(heading.members.at(-1)!);
+    }
+    if (anchor === "draft-sessions") looseDraftKeys.set(key, draftOrder(id));
+    draftRows.set(key, {
+      kind: "thread",
+      key,
+      section,
+      ...(heading ? { group: heading.group.id } : {}),
+    });
+    const ids = draftsAfterRow.get(anchor) ?? [];
+    ids.push(id);
+    draftsAfterRow.set(anchor, ids);
+  }
+  for (const ids of draftsAfterRow.values()) {
+    ids.sort((a, b) => {
+      // A group's tail can also be the anchor for the next ungrouped row.
+      const grouped =
+        Number(Boolean(draftRows.get(`draft:${b}`)?.group)) -
+        Number(Boolean(draftRows.get(`draft:${a}`)?.group));
+      return (
+        grouped || (draftOrder(a) < draftOrder(b) ? -1 : draftOrder(a) > draftOrder(b) ? 1 : 0)
+      );
+    });
+  }
+  const looseDrafts = draftsAfterRow.get("draft-sessions") ?? EMPTY_DRAFT_IDS;
+  const listedDraftIds = showThreadList ? [...draftsAfterRow.values()].flat() : EMPTY_DRAFT_IDS;
+  const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
+  const orderedRowKeys: string[] = [];
+  const addDraftKeys = (anchor: string) => {
+    if (showThreadList)
+      for (const id of draftsAfterRow.get(anchor) ?? []) orderedRowKeys.push(`draft:${id}`);
+  };
+  addDraftKeys("draft-sessions");
+  addDraftKeys("pinned-header");
+  let activeStart = true;
+  for (const key of allOrderedThreadKeys) {
+    if (activeStart && sectionByThreadKey.get(key) !== "pinned") {
+      addDraftKeys("active-placeholder");
+      activeStart = false;
+    }
+    const outline = outlines.get(key);
+    if (outline && threadShellKey(outline.members[0]!) === key) addDraftKeys(outline.id);
+    if (!outline?.collapsed || key === routeRowThreadKey) orderedRowKeys.push(key);
+    addDraftKeys(key);
+  }
+  if (activeStart) addDraftKeys("active-placeholder");
+  return {
+    draftSessions,
+    pinnedKeysById,
+    activeKeysById,
+    reorderableKeys,
+    draftsAfterRow,
+    looseDraftKeys,
+    draftRows,
+    draftOrder,
+    looseDrafts,
+    listedDraftIds,
+    draftIdByRowKey,
+    orderedRowKeys,
+  };
 }
 
 function scrollSidebarToTop(content: HTMLElement | null) {
@@ -1659,8 +1797,6 @@ export default function Sidebar({
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
 
-  const [draggedDraft, setDraggedDraft] = useState<DraftId | null>(null);
-  const draftSessions = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
   const draftGroups = new Map(
     [...groupOutlines.values()]
       .filter(({ section }) => section === "active" || section === "pinned")
@@ -1673,55 +1809,46 @@ export default function Sidebar({
     excludedEnvironmentIds,
     true,
   );
-  const draftsAfterRow = new Map<string, DraftId[]>();
-  const looseDrafts = draftIds.filter((id) => {
-    const group = draftSessions[id]?.group;
-    const heading = group && draftGroups.get(group.id);
-    if (!heading) return true;
-    if (!heading.collapsed || id === routeDraftIdForRows) {
-      const anchor =
-        draftSessions[id]?.groupAtEnd && !heading.collapsed
-          ? threadShellKey(heading.members.at(-1)!)
-          : heading.id;
-      const ids = draftsAfterRow.get(anchor) ?? [];
-      ids.push(id);
-      draftsAfterRow.set(anchor, ids);
-    }
-    return false;
+  const operableEnvironments = useEnvironmentsWithScope(
+    connectedEnvironmentIds.map((environmentId) => ({ environmentId })),
+    AuthOrchestrationOperateScope,
+  );
+  const {
+    draftSessions,
+    pinnedKeysById,
+    activeKeysById,
+    reorderableKeys,
+    draftsAfterRow,
+    looseDraftKeys,
+    draftRows,
+    draftOrder,
+    looseDrafts,
+    listedDraftIds,
+    draftIdByRowKey,
+    orderedRowKeys,
+  } = useSidebarDraftLayout({
+    draftIds,
+    reorder: {
+      enabled: dragState !== null,
+      threads: listedThreads,
+      activeThreads,
+      visibleThreads,
+      workingShelfEnabled,
+      inboxReturnAt,
+      draggableThreadKeys,
+      threadByKey,
+      operableEnvironments,
+    },
+    draftGroups,
+    routeDraftIdForRows,
+    folders: projectFolders !== null,
+    pinnedThreads,
+    outlines,
+    showThreadList,
+    allOrderedThreadKeys,
+    sectionByThreadKey,
+    routeRowThreadKey,
   });
-  const dropDraft = (id: DraftId, group: ThreadGroup, groupAtEnd = false) => {
-    setDraggedDraft(null);
-    const store = useComposerDraftStore.getState();
-    const draft = store.getDraftSession(id);
-    if (
-      !draft ||
-      draft.promotedTo != null ||
-      (draft.group?.id === group.id && Boolean(draft.groupAtEnd) === groupAtEnd) ||
-      !readEnvironmentThreadGroupsEnabled(draft.environmentId)
-    )
-      return;
-    store.setLogicalProjectDraftThreadId(
-      draft.logicalProjectKey,
-      scopeProjectRef(draft.environmentId, draft.projectId),
-      id,
-      { group, groupAtEnd },
-    );
-  };
-  // Search hides them, so they drop out while it is open.
-  const listedDraftIds = showThreadList
-    ? [...looseDrafts, ...[...draftsAfterRow.values()].flat()]
-    : EMPTY_DRAFT_IDS;
-  const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
-  const orderedRowKeys = showThreadList ? looseDrafts.map((id) => `draft:${id}`) : [];
-  for (const key of allOrderedThreadKeys) {
-    const outline = outlines.get(key);
-    if (showThreadList && outline && threadShellKey(outline.members[0]!) === key) {
-      for (const id of draftsAfterRow.get(outline.id) ?? []) orderedRowKeys.push(`draft:${id}`);
-    }
-    if (!outline?.collapsed || key === routeRowThreadKey) orderedRowKeys.push(key);
-    if (showThreadList)
-      for (const id of draftsAfterRow.get(key) ?? []) orderedRowKeys.push(`draft:${id}`);
-  }
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
@@ -2138,8 +2265,8 @@ export default function Sidebar({
     shiftGuardRef.current = shiftGuard;
     return () => {
       // Search replaces this list while the Sidebar stays mounted, and a drag
-      // whose rows are gone can never drop. The compiler memoizes this callback
-      // with no deps (it reads only refs), so the cleanup runs only on unmount.
+      // whose rows are gone can never drop. Keep the ref stable during a drag
+      // so a re-render cannot cancel the sensor between pickup and release.
       dragSensorRef.current?.cancel();
       motion.dispose();
       shiftGuard.dispose();
@@ -2149,14 +2276,14 @@ export default function Sidebar({
     };
   };
 
-  const attachTreeRef = (node: HTMLUListElement) => {
+  const attachTreeRef = useStableCallback((node: HTMLUListElement) => {
     const detachMotion = attachListMotionRef(node);
     const detachTree = attachSidebarTree(node);
     return () => {
       detachTree?.();
       detachMotion();
     };
-  };
+  });
 
   // Folder rows drag out to the composer or onto another project's folder. Folders own their
   // order, so nothing sorts in the list.
@@ -2455,11 +2582,14 @@ export default function Sidebar({
 
   const handleThreadDragStart = (event: DragStartEvent) => {
     const activeKey = String(event.active.id);
-    contextDragKeyRef.current = activeKey;
+    const draftRow = draftRows.get(activeKey);
+    contextDragKeyRef.current = draftRow ? null : activeKey;
     // A group moves within its section only, so its drag shows no section labels.
     const draggedGroup = groupOutlines.has(activeKey);
     const activeSection =
-      sectionByThreadKey.get(activeKey) ?? groupOutlines.get(activeKey)?.section;
+      draftRow?.section ??
+      sectionByThreadKey.get(activeKey) ??
+      groupOutlines.get(activeKey)?.section;
     if (activeSection === undefined) return;
     listMotionRef.current?.suspend();
     const list = threadListRef.current;
@@ -2536,7 +2666,7 @@ export default function Sidebar({
       activeKey,
       activeSection,
       targetSection: activeSection,
-      targetGroup: outlines.get(activeKey)?.group.id ?? null,
+      targetGroup: draftRow?.group ?? outlines.get(activeKey)?.group.id ?? null,
       contextDrag: false,
       // Two labels, the hints, and a slim row turning into a card, less the space above the shelves
       // and the room the list gains for the labels.
@@ -2613,6 +2743,7 @@ export default function Sidebar({
     // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
     if (
       !hasProjectFolders &&
+      !listedDraftIds.length &&
       pinnedThreads.length +
         activeThreads.length +
         workingThreads.length +
@@ -2641,7 +2772,19 @@ export default function Sidebar({
     const settledRows = rowsOf(renderedSettledThreads, "settled");
     items.push({ kind: "marker", marker: "settled-placeholder" });
     items.push(...settledRows);
-    return items;
+    // Include local rows when a draft moves. Server drop plans must never assign keys to drafts.
+    if (!draftRows.size || (dragState && !draftRows.has(dragState.activeKey))) return items;
+    const withDrafts: SidebarListItem[] = [];
+    const addDraftRows = (anchor: string) => {
+      for (const id of draftsAfterRow.get(anchor) ?? [])
+        withDrafts.push(draftRows.get(`draft:${id}`)!);
+    };
+    for (const item of items) {
+      withDrafts.push(item);
+      if (item.kind === "marker" && item.marker === "pinned-header") addDraftRows("draft-sessions");
+      addDraftRows(item.kind === "marker" ? item.marker : item.key);
+    }
+    return withDrafts;
   })();
   // Preserve the list while streamed updates leave order unchanged to retain row memoization.
   const sidebarListItemsKey = sidebarListItemsFresh
@@ -2730,27 +2873,29 @@ export default function Sidebar({
     dragState === null
       ? NO_DRAGGED_ORDER
       : resolveDraggedSettledOrder(dragState, threadByKey, settledThreads);
-  const operableEnvironments = useEnvironmentsWithScope(
-    connectedEnvironmentIds.map((environmentId) => ({ environmentId })),
-    AuthOrchestrationOperateScope,
-  );
-  const { pinnedKeysById, activeKeysById, reorderableKeys } = deriveSidebarReorderKeys({
-    enabled: dragState !== null,
-    threads: listedThreads,
-    activeThreads,
-    visibleThreads,
-    workingShelfEnabled,
-    inboxReturnAt,
-    draggableThreadKeys,
-    threadByKey,
-    operableEnvironments,
-  });
   const draggedKey = dragState?.activeKey;
   const dragActivationY = dragState?.activationY;
   // What dropping the dragged row on `overId` does. Null when the drop changes nothing.
   const planDrop = (activeKey: string, overId: string, append = false) => {
     const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId, append);
     if (target === null) return null;
+    const draftId = draftIdByRowKey.get(activeKey);
+    if (draftId) {
+      const draft = draftSessions[draftId];
+      if (!draft || draft.promotedTo != null) return null;
+      const group = target.group ? draftGroups.get(target.group)?.group : null;
+      if (
+        group === undefined ||
+        (group && !readEnvironmentThreadGroupsEnabled(draft.environmentId))
+      )
+        return null;
+      const keys = new Map(target.section === "pinned" ? pinnedKeysById : activeKeysById);
+      for (const [key, id] of draftIdByRowKey) {
+        if (!looseDraftKeys.has(key)) keys.set(key, draftOrder(id));
+      }
+      const position = draftDropPosition(target, activeKey, keys, looseDraftKeys);
+      return position ? { draftId, draftGroup: group, position } : null;
+    }
     const outline = groupOutlines.get(activeKey);
     if (outline) {
       const pinned = target.section === "pinned";
@@ -2857,6 +3002,19 @@ export default function Sidebar({
             event.collisions?.[0]?.data?.append === true,
           );
     if (planned === null) return;
+    if (planned.draftId !== undefined) {
+      const store = useComposerDraftStore.getState();
+      const draft = store.getDraftSession(planned.draftId);
+      if (!draft || draft.promotedTo != null) return;
+      store.setLogicalProjectDraftThreadId(
+        draft.logicalProjectKey,
+        scopeProjectRef(draft.environmentId, draft.projectId),
+        planned.draftId,
+        { group: planned.draftGroup, sidebarPosition: planned.position },
+      );
+      if (planned.draftGroup) expandGroup(planned.draftGroup.id);
+      return;
+    }
     const { plan, target, thread: activeThread, group } = planned;
     const activeKey = threadShellKey(activeThread);
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
@@ -4175,15 +4333,6 @@ export default function Sidebar({
                           }
                           thread={thread}
                           variant={rowVariant}
-                          onDraftAppend={
-                            draggedDraft &&
-                            outline &&
-                            !outline.collapsed &&
-                            draftGroups.get(outline.group.id) === outline &&
-                            outline.members.at(-1) === thread
-                              ? () => dropDraft(draggedDraft, outline.group, true)
-                              : undefined
-                          }
                           lastInGroup={
                             outline?.collapsed === true || outline?.members.at(-1) === thread
                           }
@@ -4281,27 +4430,29 @@ export default function Sidebar({
                     };
                     const from =
                       isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
-                    const renderDrafts = (ids: readonly DraftId[], key: string) => (
-                      <SidebarDraftBlock
-                        key={key}
-                        draftIds={ids}
-                        grouped={key !== "draft-sessions"}
-                        onDraftDrag={draftGroups.size ? setDraggedDraft : undefined}
-                        routeDraftComposer={routeDraftComposer}
-                        terminalLabels={draftTerminalLabels}
-                        jumpLabelByDraftId={draftJumpLabelById}
-                        projectByKey={projectByKey}
-                        projectIconFallbacksByKey={projectIconFallbacksByKey}
-                        projectDisplayNameByKey={projectDisplayNameByKey}
-                        routeDraftId={routeDraftIdForRows}
-                        layout={rowLayout}
-                        onDiscardDraft={discardDraft}
-                        onNavigateToDraft={navigateToDraft}
-                        onDraftContextMenu={handleDraftContextMenu}
-                        onFileDropDraft={handleFileDrop}
-                      />
-                    );
-                    const items: ReactNode[] = [renderDrafts(looseDrafts, "draft-sessions")];
+                    const renderDrafts = (ids: readonly DraftId[], key: string) =>
+                      !ids.length ? null : (
+                        <SidebarDraftBlock
+                          key={key}
+                          draftIds={ids}
+                          grouped={key !== "draft-sessions"}
+                          sortable={projectFolders === null && optimisticDrop === null}
+                          dragInGroup={dragState?.targetGroup != null}
+                          routeDraftComposer={routeDraftComposer}
+                          terminalLabels={draftTerminalLabels}
+                          jumpLabelByDraftId={draftJumpLabelById}
+                          projectByKey={projectByKey}
+                          projectIconFallbacksByKey={projectIconFallbacksByKey}
+                          projectDisplayNameByKey={projectDisplayNameByKey}
+                          routeDraftId={routeDraftIdForRows}
+                          layout={rowLayout}
+                          onDiscardDraft={discardDraft}
+                          onNavigateToDraft={navigateToDraft}
+                          onDraftContextMenu={handleDraftContextMenu}
+                          onFileDropDraft={handleFileDrop}
+                        />
+                      );
+                    const items: ReactNode[] = [];
                     for (const item of sidebarListItems) {
                       if (item.kind === "group") {
                         const outline = groupOutlines.get(item.key);
@@ -4311,16 +4462,6 @@ export default function Sidebar({
                           <SidebarThreadGroup
                             key={outline.id}
                             outline={outline}
-                            onDraftDrop={
-                              draggedDraft &&
-                              draftGroups.has(outline.group.id) &&
-                              (item.section === "active" || item.section === "pinned")
-                                ? () => {
-                                    dropDraft(draggedDraft, outline.group);
-                                    if (outline.collapsed) expandGroup(outline.group.id);
-                                  }
-                                : undefined
-                            }
                             tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
                             canEdit={canOperateThreads(outline.members)}
                             canSettle={canOperateThreads(outline.members, true)}
@@ -4401,6 +4542,7 @@ export default function Sidebar({
                         continue;
                       }
                       if (item.kind === "thread") {
+                        if (draftRows.has(item.key)) continue;
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
                         if (!item.hidden)
@@ -4476,6 +4618,13 @@ export default function Sidebar({
                               isDropTarget={dragTargetSection === "pinned"}
                             />,
                           );
+                          items.push(renderDrafts(looseDrafts, "draft-sessions"));
+                          items.push(
+                            renderDrafts(
+                              draftsAfterRow.get("pinned-header") ?? EMPTY_DRAFT_IDS,
+                              "drafts:pinned-header",
+                            ),
+                          );
                           break;
                         case "pinned-divider":
                           items.push(
@@ -4504,6 +4653,12 @@ export default function Sidebar({
                               }
                               isDropTarget={dragTargetSection === "active"}
                             />,
+                          );
+                          items.push(
+                            renderDrafts(
+                              draftsAfterRow.get("active-placeholder") ?? EMPTY_DRAFT_IDS,
+                              "drafts:active-placeholder",
+                            ),
                           );
                           break;
                         case "working-header":

@@ -20,6 +20,7 @@ import {
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
   resolveThreadStatusPill,
+  draftDropPosition,
   resolveSidebarDropTarget,
   sidebarMarkerId,
   planSidebarGroupMove,
@@ -591,6 +592,51 @@ describe("Working shelf (beta)", () => {
       marker("settled-header"),
       row("s1", "settled"),
     ];
+
+    it("positions an unsent chat between active rows without a group, or below a pin", () => {
+      const rows = [items[0]!, row("draft", "pinned"), ...items.slice(1)];
+      const keys = new Map([
+        ["p1", "j"],
+        ["a1", "f"],
+        ["a2", "p"],
+      ]);
+      const drop = (id: string) =>
+        draftDropPosition(
+          resolveSidebarDropTarget(rows, "draft", id)!,
+          "draft",
+          keys,
+          new Map([["draft", "d"]]),
+        );
+      const active = drop("a1");
+      expect(active?.section).toBe("active");
+      expect(active!.orderKey > "f" && active!.orderKey < "p").toBe(true);
+      const pinned = drop("p1");
+      expect(pinned?.section).toBe("pinned");
+      expect(pinned!.orderKey > "j").toBe(true);
+      expect(drop("draft")).toBeNull();
+      expect(drop("s1")).toBeNull();
+    });
+
+    it("keeps reordering within the unsent block local", () => {
+      const rows = [
+        marker("pinned-header"),
+        row("d1", "pinned"),
+        row("d2", "pinned"),
+        ...items.slice(1),
+      ];
+      const target = resolveSidebarDropTarget(rows, "d1", "d2")!;
+      const result = draftDropPosition(
+        target,
+        "d1",
+        new Map(),
+        new Map([
+          ["d1", "e"],
+          ["d2", "j"],
+        ]),
+      );
+      expect(result?.section).toBe("draft");
+      expect(result!.orderKey > "j").toBe(true);
+    });
 
     it("never drops into the Working shelf, and keeps it out of the inbox order", () => {
       expect(resolveSidebarDropTarget(items, "a1", "w1")).toBeNull();

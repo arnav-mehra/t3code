@@ -51,6 +51,7 @@ export class PeerMcpClient extends Context.Service<
       readonly questionCursor?: string | undefined;
       /** The thread here the call is made for, sent as `T3-Sender-Thread`. */
       readonly sender?: OrchestrationV2LinkedSender;
+      readonly allowAccountFallback?: boolean;
       readonly success: S;
     }) => Effect.Effect<S["Type"], OrchestratorMcpFailure>;
   }
@@ -289,6 +290,9 @@ const make = Effect.gen(function* () {
           {
             ...limitHeader,
             ...senderHeader,
+            ...(input.allowAccountFallback
+              ? { [McpInvocationContext.ACCOUNT_FALLBACK_HEADER]: "1" }
+              : {}),
             ...(input.questionCursor === undefined
               ? {}
               : { [McpInvocationContext.QUESTION_CURSOR_HEADER]: input.questionCursor }),

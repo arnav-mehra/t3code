@@ -253,6 +253,9 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
+import { availableDelegateAccount } from "@t3tools/shared/usageLimits";
+import { DelegateLaunches } from "./DelegateLaunches.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
@@ -1987,6 +1990,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSessions = yield* ProviderSessionManagerV2;
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
+  const delegateLaunches = Option.getOrUndefined(yield* Effect.serviceOption(DelegateLaunches));
+  const delegateProviders = Option.getOrUndefined(yield* Effect.serviceOption(ProviderRegistry));
+  const reservations = new WeakMap<DispatchCommand, Effect.Effect<void>>();
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimePolicy = yield* RuntimePolicyV2;
   // Dispatch records the checkpoint root. ProviderTurnStartService discovers the live folders after commit.
@@ -19243,6 +19249,76 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: `Thread ${command.threadId} is not active.`,
           });
         }
+        if (command.type === "queued-run.start" && command.resumeWithAccount) {
+          const run = runs.find((candidate) => candidate.id === command.runId);
+          const reject = (cause: string) =>
+            new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause,
+            });
+          if (
+            !delegateLaunches ||
+            !delegateProviders ||
+            !isDelegatedAppThread(thread) ||
+            isProviderNativeSubagentThread(thread) ||
+            run?.status !== "starting" ||
+            !run.activeAttemptId ||
+            run.startedAt !== null ||
+            (thread.handoff && thread.handoff.state !== "failed") ||
+            runs.some((other) => other.id !== command.runId && isActiveRun(other))
+          ) {
+            return yield* reject(
+              "Only a delegated task waiting for quota can change accounts here.",
+            );
+          }
+          const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+          const providers = yield* delegateProviders.getProviders;
+          const blocks = yield* delegateLaunches.quotaBlocks;
+          const now = yield* DateTime.now;
+          const at = DateTime.toEpochMillis(now);
+          const account = availableDelegateAccount(
+            run.modelSelection,
+            providers,
+            settings,
+            thread.projectId,
+            at,
+            blocks,
+            command.resumeWithAccount,
+          );
+          if (!account)
+            return yield* reject(
+              "The requested account is unavailable for this model and project.",
+            );
+          const release = delegateLaunches.reserveHeld(run.activeAttemptId, at);
+          if (!release) return yield* reject("This task is no longer waiting for quota.");
+          reservations.set(command, release);
+          // Keep the task, run, prompt and parent delivery identity. The queue's existing
+          // provider switch path allocates the new session and transfers context.
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "run.updated",
+            threadId: thread.id,
+            runId: run.id,
+            providerInstanceId: account,
+            occurredAt: now,
+            payload: {
+              ...run,
+              status: "queued",
+              queuePosition: 1,
+              queueHeld: false,
+              modelSelection: { ...run.modelSelection, instanceId: account },
+              providerInstanceId: account,
+            },
+          });
+          cancelUnsettledEffects = {
+            effectTypes: ["provider-turn.start"],
+            reason: "Moving a quota-held task to another account.",
+          };
+          break;
+        }
         const queued = runs.filter((run) => run.status === "queued");
         const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
           messageIds: queued.map((run) => run.userMessageId),
@@ -19919,6 +19995,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const dispatchWithReceiptEffect: typeof dispatchCommandWithReceipt = (...args) => {
     const [command] = args;
     const dispatch = dispatchCommandWithReceipt(...args);
+    if (command.type === "queued-run.start" && command.resumeWithAccount) {
+      return dispatch.pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            const release = reservations.get(command);
+            reservations.delete(command);
+            return release ?? Effect.void;
+          }),
+        ),
+      );
+    }
     if (command.type !== "thread.stop" && command.type !== "thread.workspace.move") return dispatch;
     return dispatch.pipe(
       Effect.tap((result) => {

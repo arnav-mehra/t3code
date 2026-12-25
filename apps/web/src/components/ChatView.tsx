@@ -50,7 +50,8 @@ import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
-import { UsageSwitchDialog } from "./chat/UsageSwitchDialog";
+import { Machines, ResumeDelegate } from "./settings/MachineActivity";
+import { AccountSwitcher, UsageSwitchDialog } from "./chat/UsageSwitchDialog";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import {
   isThreadEnvironmentLocked,
@@ -4174,7 +4175,7 @@ export default function ChatView(props: ChatViewProps) {
                   }
                 : null
             }
-            select={onProviderModelSelectStable}
+            select={(id, model) => onProviderModelSelectStable(id, model, { automatic: true })}
             autoSelect={(id, model) =>
               onProviderModelSelectStable(id, model, { automatic: true, focusComposer: false })
             }
@@ -4221,6 +4222,29 @@ export default function ChatView(props: ChatViewProps) {
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
+            <Machines />
+            {activeThreadShell &&
+              canOperateThread &&
+              activeThreadShell.runtime?.status === "starting" && (
+                <ResumeDelegate thread={activeThreadShell} />
+              )}
+            {canOperateThread &&
+              !isProviderSubagent &&
+              selectedProviderEntry &&
+              activeUsageModel && (
+                <AccountSwitcher
+                  environmentId={environmentId}
+                  threadKey={activeThread.id}
+                  source={selectedProviderEntry}
+                  model={activeUsageModel}
+                  entries={providerInstanceEntries}
+                  settings={settings}
+                  disabledReason={getModelDisabledReason}
+                  select={(id, model) =>
+                    onProviderModelSelectStable(id, model, { automatic: true })
+                  }
+                />
+              )}
             <ChatHeader
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}

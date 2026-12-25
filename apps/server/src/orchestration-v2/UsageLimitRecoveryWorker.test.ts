@@ -10,6 +10,7 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2DomainEvent,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
@@ -28,6 +29,7 @@ import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
@@ -210,6 +212,7 @@ describe("limitRecoveryCommand arming", () => {
   it.effect.each([
     { cancel: "after its limit", cancelStatus: "failed", resumed: false },
     { cancel: "as its limit lands", cancelStatus: "cancel_requested", resumed: false },
+    { cancel: "switch", cancelStatus: null, resumed: true },
     { cancel: "never", cancelStatus: null, resumed: true },
   ] as const)(
     "a delegated child whose task is cancelled $cancel resumes at the reset: $resumed",
@@ -230,12 +233,48 @@ describe("limitRecoveryCommand arming", () => {
           turns,
           onInterrupt: () => Effect.suspend(() => limitInFlight),
         });
+        const workId = ProviderInstanceId.make("work");
+        const work = McpToolkitSupport.makeScriptedProviderAdapter({
+          instanceId: workId,
+          driver,
+          model: modelSelection.model,
+          cwd,
+          capabilities: ClaudeProviderCapabilities,
+          turns,
+        });
+        const provider: ServerProvider = {
+          instanceId,
+          driver,
+          enabled: true,
+          installed: true,
+          version: "test",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-06-17T00:00:00.000Z",
+          models: [
+            {
+              slug: modelSelection.model,
+              name: modelSelection.model,
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
+          slashCommands: [],
+          skills: [],
+        };
+        const registry = ProviderRegistryMock.layer([
+          provider,
+          { ...provider, instanceId: workId },
+        ]);
         const sweeps = new Map<string, Effect.Effect<void>>();
         const base = McpToolkitSupport.makeMcpTestBaseLayer({
           prefix: "t3-task-cancel-usage-limit-",
           name: "task-cancel-usage-limit",
-          adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
-          settings: { autoResumeLimitedThreads: true },
+          adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([adapter, work]),
+          settings: {
+            autoResumeLimitedThreads: true,
+            providerInstances: { [workId]: { driver: "claudeAgent", enabled: true } },
+          },
           environmentDescriptor: descriptorOf(
             EnvironmentId.make("environment:task-cancel-limit"),
             "Task Cancel Limit",
@@ -406,7 +445,7 @@ describe("limitRecoveryCommand arming", () => {
           yield* worker.drain();
           yield* sweep;
           if (cancel === "after its limit") cancelled = yield* cancelTask;
-          if (cancel === "never") {
+          if (cancel === "never" || cancel === "switch") {
             const sibling = { ...delegation, commandId: CommandId.make("waiting-sibling") };
             yield* orchestrator.dispatch(sibling);
             const siblings = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents;
@@ -433,13 +472,36 @@ describe("limitRecoveryCommand arming", () => {
               siblings.map((item) => item.id),
             );
             assert.lengthOf(turns, 2);
-            yield* service.cancelTask(scope, {
-              taskId: siblingId,
-              clientRequestId: "cancel-waiting",
-            });
-            yield* Fiber.join(start);
-            yield* TestClock.adjust("1 second");
-            assert.lengthOf(turns, 2);
+            if (cancel === "switch") {
+              const threadId = siblings.find((item) => item.id === siblingId)!.childThreadId!;
+              const runId = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!.id;
+              yield* orchestrator.dispatch({
+                type: "queued-run.start",
+                commandId: CommandId.make("switch-parked"),
+                threadId,
+                runId,
+                resumeWithAccount: workId,
+              });
+              yield* Fiber.join(start);
+              yield* worker.drain();
+              const after = yield* orchestrator.getThreadProjection(threadId);
+              assert.lengthOf(after.runs, 1);
+              assert.equal(after.runs[0]!.id, runId);
+              assert.equal(after.runs[0]!.modelSelection.instanceId, workId);
+              assert.lengthOf(turns, 3);
+              assert.equal(turns[2]!.turn.runId, runId);
+              yield* TestClock.adjust("1 second");
+              yield* worker.drain();
+              assert.lengthOf(turns, 3);
+            } else {
+              yield* service.cancelTask(scope, {
+                taskId: siblingId,
+                clientRequestId: "cancel-waiting",
+              });
+              yield* Fiber.join(start);
+              yield* TestClock.adjust("1 second");
+              assert.lengthOf(turns, 2);
+            }
           }
           assert.equal(cancelled, cancelStatus);
           if (cancel !== "never") yield* TestClock.adjust("1 minute");
@@ -451,7 +513,7 @@ describe("limitRecoveryCommand arming", () => {
             ),
             resumed ? ["Review the change", "Continue where you left off."] : ["Review the change"],
           );
-        }).pipe(Effect.provide(layerTest));
+        }).pipe(Effect.provide(layerTest.pipe(Layer.provide(registry))));
       }),
   );
 });

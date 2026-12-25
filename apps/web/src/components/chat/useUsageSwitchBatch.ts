@@ -1,3 +1,4 @@
+import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import type { AtomRegistry } from "effect/reactivity";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -94,7 +95,12 @@ export function usageSwitchBatch({
   changeModel: Command<"setModelSelection">;
   onFailure: (thread: EnvironmentThreadShell) => void;
 }) {
-  const targets = usageSwitchTargets(threads, environmentId, source.snapshot, model, now);
+  const targets = usageSwitchTargets(threads, environmentId, source.snapshot, model, now).filter(
+    (thread) =>
+      thread.modelSelection.model === model ||
+      usageBlockedRunId(thread, now) ||
+      exhaustedUsageWindow(source.snapshot, now, thread.modelSelection.model),
+  );
 
   const apply = async (original: EnvironmentThreadShell, option: Option) => {
     const ref = { environmentId: original.environmentId, threadId: original.id };
@@ -171,7 +177,6 @@ export function usageSwitchBatch({
           });
       if (result._tag === "Failure") throw new Error("Switch failed");
       if (previous) store.releaseModelSelection(ref, previous);
-      if (original.id === threadKey) store.setStickyModelSelection(modelSelection);
     } catch {
       onFailure(original);
     } finally {
@@ -193,5 +198,9 @@ export function usageSwitchBatch({
       await apply(thread, option);
     }
   };
-  return { targets, switchAll };
+  const switchCurrent = async (option: Option) => {
+    const current = targets.find((thread) => thread.id === threadKey);
+    if (current) await apply(current, option);
+  };
+  return { targets, switchAll, switchCurrent };
 }

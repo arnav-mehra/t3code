@@ -541,6 +541,59 @@ export function resolveSidebarReorderableThreadKeys(input: {
   return draggableThreadKeys;
 }
 
+/** Local drafts only assign a key to themselves. Never rewrite a server row for an unsent chat. */
+export function draftDropPosition(
+  target: SidebarDropTarget,
+  key: string,
+  keys: ReadonlyMap<string, string | null>,
+  looseDraftKeys: ReadonlyMap<string, string>,
+) {
+  if (target.stays || target.section === "settled") return null;
+  const order = target.section === "pinned" ? target.pinnedOrder : target.activeOrder;
+  const index = order.indexOf(key);
+  if (index < 0) return null;
+  const previous = order[index - 1] ?? null;
+  const next = order[index + 1] ?? null;
+  // The unsent block precedes Pinned. Moving within it must not pin a future chat.
+  if (
+    target.section === "pinned" &&
+    !target.group &&
+    ((next && looseDraftKeys.has(next)) ||
+      (previous && looseDraftKeys.has(previous) && looseDraftKeys.has(key)))
+  ) {
+    const orderKey = pinOrderKeyBetween(
+      previous ? (looseDraftKeys.get(previous) ?? null) : null,
+      next ? (looseDraftKeys.get(next) ?? null) : null,
+    );
+    return orderKey ? { section: "draft" as const, orderKey } : null;
+  }
+  const { before, after } = target.bounds ?? { before: previous, after: next };
+  const orderKey = orderKeysWithin(
+    {
+      before: before && looseDraftKeys.has(before) ? null : before,
+      after: after && looseDraftKeys.has(after) ? null : after,
+    },
+    keys,
+    1,
+    target.section,
+  )?.[0];
+  if (orderKey) return { section: target.section, orderKey };
+
+  // Equal timestamps and older keyless pins have no writable gap. Anchor the
+  // draft locally and give its first send the nearest representable slot.
+  const lower = before ? keys.get(before) : null;
+  const upper = after ? keys.get(after) : null;
+  if (lower != null && upper != null && lower !== upper) return null;
+  const keyed = order.filter((id) => id !== key && keys.get(id) != null);
+  const last = lower ?? (upper == null ? keys.get(keyed.at(-1) ?? "") : null) ?? null;
+  const nextKey = keyed.find((id) => last === null || keys.get(id)! > last);
+  const fallback = pinOrderKeyBetween(last, nextKey ? keys.get(nextKey)! : null);
+  const afterRow = target.rows[target.rows.indexOf(key) - 1];
+  return fallback
+    ? { section: target.section, orderKey: fallback, ...(afterRow ? { afterRow } : {}) }
+    : null;
+}
+
 /**
  * `count` new order keys, in order, for rows dropped between the `bounds` threads. Null when a
  * bounding thread has no stored key or the keys leave no room.

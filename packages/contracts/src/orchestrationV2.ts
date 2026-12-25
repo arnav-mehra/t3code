@@ -4045,6 +4045,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.start"),
+    resumeWithAccount: Schema.optionalKey(ProviderInstanceId),
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,

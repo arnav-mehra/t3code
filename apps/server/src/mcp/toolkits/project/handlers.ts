@@ -39,7 +39,11 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { DelegateLaunches } from "../../../orchestration-v2/DelegateLaunches.ts";
+import {
+  availableDelegateAccount,
+  resolveNewThreadModelSelection,
+} from "@t3tools/shared/usageLimits";
 import {
   resolveProjectFileBackedSetting,
   resolveProjectSettings,
@@ -492,9 +496,29 @@ const launchesThread = McpToolAccess.startsThreads(
       }
       let validatedModelSelection = input.modelSelection;
       if (!replaying && input.modelSelection !== undefined) {
-        const requestedSelection = input.modelSelection;
-        const { instanceId, model } = requestedSelection;
         const registry = yield* ProviderRegistry.ProviderRegistry;
+        const snapshots = yield* registry.getProviders;
+        const route = input.delegatedFrom && scope.client?.allowAccountFallback;
+        const admission = route
+          ? Option.getOrUndefined(yield* Effect.serviceOption(DelegateLaunches))
+          : undefined;
+        const alternate = route
+          ? availableDelegateAccount(
+              input.modelSelection,
+              snapshots,
+              yield* ServerSettings.ServerSettingsService.pipe(
+                Effect.flatMap((s) => s.getSettings),
+                Effect.mapError(unavailable),
+              ),
+              projectId,
+              DateTime.toEpochMillis(yield* DateTime.now),
+              admission ? yield* admission.quotaBlocks : [],
+            )
+          : undefined;
+        const requestedSelection = alternate
+          ? { ...input.modelSelection, instanceId: alternate }
+          : input.modelSelection;
+        const { instanceId, model } = requestedSelection;
         // The thread runs in this folder, whose own provider config can add models.
         const cwd =
           workspaceStrategy?.type === "existing_worktree"
@@ -535,7 +559,7 @@ const launchesThread = McpToolAccess.startsThreads(
             ? requestedSelection
             : { ...requestedSelection, options };
         });
-        const checked = validateSelection(yield* registry.getProviders);
+        const checked = validateSelection(snapshots);
         validatedModelSelection = yield* cwd === undefined
           ? checked
           : checked.pipe(

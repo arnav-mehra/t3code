@@ -1636,79 +1636,123 @@ describe("sidebar thread group collapse", () => {
     expect(start).toHaveBeenCalledExactlyOnceWith(ref, { group });
   });
 
-  it("moves an unsent draft under a group heading", async () => {
-    using stack = new DisposableStack();
-    const drafts = useComposerDraftStore.getState();
-    stack.defer(() => useComposerDraftStore.setState(drafts, true));
-    vi.mocked(readEnvironmentThreadGroupsEnabled).mockReturnValue(true);
-    stack.defer(() => vi.mocked(readEnvironmentThreadGroupsEnabled).mockRestore());
-    const draftId = DraftId.make("group-move");
-    const proj = project("web");
-    drafts.setProjectDraftThreadId(scopeProjectRef(proj.environmentId, proj.id), draftId, {
-      threadId: ThreadId.make("draft-move"),
-    });
-    drafts.setPrompt(draftId, "Unsent prompt");
-    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
-    vi.mocked(useProjects).mockReturnValue([proj]);
-    vi.mocked(useQuietThreadShells).mockReturnValue(
-      [0, 1].map((index) => ({
-        ...threadShell(proj.id, index),
-        group: { id: "layout-group", name: "Custom layout" },
-      })),
-    );
-    await using screen = await render(
-      <SharedTooltipProvider>
-        <SidebarProvider>
-          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-        </SidebarProvider>
-      </SharedTooltipProvider>,
-    );
-    await expect.element(screen.getByText("Custom layout").first()).toBeVisible();
-
-    const heading = screen.container.querySelector<HTMLElement>(
-      '[data-sidebar-row="group:active:layout-group"]',
-    )!;
-    await userEvent.click(heading);
-    await expect.element(heading).toHaveAttribute("aria-expanded", "false");
-    const draft = screen.container.querySelector<HTMLElement>('[data-testid="sidebar-draft-row"]')!;
-    const dataTransfer = new DataTransfer();
-    for (const type of ["dragstart", "dragover", "drop"]) {
-      await act(() => {
-        (type === "dragstart" ? draft : heading).dispatchEvent(
-          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
-        );
+  it.each([true, false])(
+    "moves an unsent draft between chats with groups enabled = %s",
+    async (groups) => {
+      using stack = new DisposableStack();
+      const drafts = useComposerDraftStore.getState();
+      stack.defer(() => useComposerDraftStore.setState(drafts, true));
+      vi.mocked(readEnvironmentThreadGroupsEnabled).mockReturnValue(groups);
+      stack.defer(() => vi.mocked(readEnvironmentThreadGroupsEnabled).mockRestore());
+      const style = document.createElement("style");
+      style.textContent = appCss;
+      document.head.append(style);
+      stack.defer(() => style.remove());
+      const draftId = DraftId.make("group-move");
+      const proj = project("web");
+      drafts.setProjectDraftThreadId(scopeProjectRef(proj.environmentId, proj.id), draftId, {
+        threadId: ThreadId.make("draft-move"),
       });
-    }
-    expect(drafts.getDraftSession(draftId)?.group?.id).toBe("layout-group");
-    await expect.element(heading).toHaveAttribute("aria-expanded", "true");
-    const rows = () =>
-      carriedGroupRows(
-        heading.closest("li"),
-        new Set(
-          Array.from(
-            screen.container.querySelectorAll<HTMLElement>("[data-thread-item]"),
-            (row) => row.dataset.threadItem!,
-          ),
-        ),
+      drafts.setPrompt(draftId, "Unsent prompt");
+      vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+      vi.mocked(useProjects).mockReturnValue([proj]);
+      vi.mocked(useQuietThreadShells).mockReturnValue(
+        [0, 1].map((index) => ({
+          ...threadShell(proj.id, index),
+          // The ungrouped fixtures share a timestamp and thus an implied sort key.
+          ...(groups ? { group: { id: "layout-group", name: "Custom layout" } } : {}),
+        })),
       );
-    expect(rows()).toHaveLength(3);
-    expect(rows()[0]?.textContent).toContain("Unsent prompt");
-    const moved = screen.container.querySelector<HTMLElement>('[data-testid="sidebar-draft-row"]')!;
-    const last = Array.from(
-      screen.container.querySelectorAll<HTMLElement>('[data-testid="sidebar-row-outline"]'),
-    ).at(-1)!;
-    const transfer = new DataTransfer();
-    for (const type of ["dragstart", "dragover", "drop"]) {
-      await act(() => {
-        (type === "dragstart" ? moved : last).dispatchEvent(
-          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),
+      await using screen = await render(
+        <SharedTooltipProvider>
+          <SidebarProvider>
+            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          </SidebarProvider>
+        </SharedTooltipProvider>,
+      );
+      const draft = screen.container.querySelector<HTMLElement>(
+        '[data-testid="sidebar-draft-row"]',
+      )!;
+      const drag = async (from: HTMLElement, to: HTMLElement) => {
+        const rect = from.getBoundingClientRect();
+        const pointer = async (type: string, y: number) => {
+          await act(() => {
+            (type === "pointerdown" ? from : document).dispatchEvent(
+              new PointerEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                isPrimary: true,
+                pointerId: 1,
+                pointerType: "mouse",
+                button: 0,
+                buttons: type === "pointerup" ? 0 : 1,
+                clientX: rect.left + 20,
+                clientY: y,
+              }),
+            );
+          });
+        };
+        const start = rect.y + rect.height / 2;
+        await pointer("pointerdown", start);
+        await pointer("pointermove", start + 10);
+        const end = to.getBoundingClientRect();
+        const y = end.y + end.height / 2;
+        await pointer("pointermove", y);
+        await pointer("pointerup", y);
+      };
+      if (!groups) {
+        const first = screen.container.querySelector<HTMLElement>("[data-thread-item]")!;
+        await drag(draft, first);
+        expect(drafts.getDraftSession(draftId)?.sidebarPosition?.section).toBe("active");
+        const ordered = screen.container.querySelectorAll(
+          '[data-thread-item], [data-testid="sidebar-draft-row"]',
         );
-      });
-    }
-    expect(drafts.getDraftSession(draftId)?.groupAtEnd).toBe(true);
-    expect(rows()).toHaveLength(3);
-    expect(rows().at(-1)?.textContent).toContain("Unsent prompt");
-  });
+        expect(ordered).toHaveLength(3);
+        expect(ordered[1]?.textContent).toContain("Unsent prompt");
+        return;
+      }
+      await expect.element(screen.getByText("Custom layout").first()).toBeVisible();
+
+      const heading = screen.container.querySelector<HTMLElement>(
+        '[data-sidebar-row="group:active:layout-group"]',
+      )!;
+      await userEvent.click(heading);
+      await expect.element(heading).toHaveAttribute("aria-expanded", "false");
+      await drag(draft, heading);
+      expect(drafts.getDraftSession(draftId)?.group?.id).toBe("layout-group");
+      await expect.element(heading).toHaveAttribute("aria-expanded", "true");
+      const rows = () =>
+        carriedGroupRows(
+          heading.closest("li"),
+          new Set(
+            Array.from(
+              screen.container.querySelectorAll<HTMLElement>("[data-thread-item]"),
+              (row) => row.dataset.threadItem!,
+            ),
+          ),
+        );
+      expect(rows()).toHaveLength(3);
+      expect(rows()[0]?.textContent).toContain("Unsent prompt");
+      const moved = screen.container.querySelector<HTMLElement>(
+        '[data-testid="sidebar-draft-row"]',
+      )!;
+      const last = Array.from(
+        screen.container.querySelectorAll<HTMLElement>('[data-testid="sidebar-row-outline"]'),
+      ).at(-1)!;
+      const first = screen.container.querySelector<HTMLElement>(
+        '[data-testid="sidebar-row-outline"]',
+      )!;
+      await drag(moved, first);
+      expect(rows()[1]?.textContent).toContain("Unsent prompt");
+      expect(drafts.getDraftSession(draftId)?.sidebarPosition?.section).toBe("active");
+      await drag(
+        screen.container.querySelector<HTMLElement>('[data-testid="sidebar-draft-row"]')!,
+        last,
+      );
+      expect(rows()).toHaveLength(3);
+      expect(rows().at(-1)?.textContent).toContain("Unsent prompt");
+    },
+  );
 
   it("uses a custom card layout inside a group and restores the compact row on reset", async () => {
     using stack = new DisposableStack();

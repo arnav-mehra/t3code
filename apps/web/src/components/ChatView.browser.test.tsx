@@ -1,4 +1,5 @@
 import {
+  scopedProjectKey,
   scopeProjectRef,
   scopeThreadRef,
   scopedThreadKey,
@@ -59,6 +60,7 @@ import {
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
+  projectionOf,
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
@@ -207,6 +209,45 @@ it("a first New worktree send reaches launch while Git status is pending", async
   await expect.element(projectCheck).not.toBeInTheDocument();
   await expect.element(editor).toHaveTextContent("Start without waiting for status");
 });
+
+it.each(["active", "pinned"] as const)(
+  "carries a draft's %s position into its first send",
+  async (section) => {
+    using _environment = installFakeEnvironment([], { acceptCommands: true });
+    const draftId = DraftId.make(`draft-position-${section}`);
+    const thread = threadWithHistory(`placed-${section}`, 0);
+    const projectRef = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
+    useComposerDraftStore
+      .getState()
+      .setLogicalProjectDraftThreadId(scopedProjectKey(projectRef), projectRef, draftId, {
+        threadId: thread.id,
+        sidebarPosition: { section, orderKey: "hm" },
+      });
+    using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, () =>
+      Effect.succeed({
+        threadId: thread.id,
+        projection: projectionOf(thread),
+        resumed: false,
+      }),
+    );
+    await using _app = await openApp(`/draft/${draftId}`);
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(editor).toBeVisible();
+    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    await userEvent.click(editor);
+    await insertText("Keep this spot");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({
+          type: section === "active" ? "thread.active.reorder" : "thread.pin",
+          threadId: thread.id,
+          orderKey: "hm",
+        }),
+      ),
+    );
+  },
+);
 
 it.each(["image only", "text with an image"] as const)(
   "a failed first send (%s) keeps the new draft and lets the user copy any failed message text",
@@ -1480,3 +1521,48 @@ it("keeps Codex while it is still being checked", async () => {
 
   await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
 });
+
+it.each([390, 1440])(
+  "opens machine controls and switches just this chat between subscriptions at %ipx",
+  async (width) => {
+    await import("~/index.css");
+    await page.viewport(width, 900);
+    const thread = coldClaudeThread("account-switch");
+    const sibling = coldClaudeThread("unchanged");
+    using _environment = installFakeEnvironment([thread, sibling], {
+      acceptCommands: true,
+      providers: [
+        { ...CLAUDE_PROVIDER, displayName: "Personal" },
+        { ...CLAUDE_PROVIDER, instanceId: "claudeAgent_2", displayName: "Work" },
+      ],
+      settings: {
+        providerInstances: {
+          claudeAgent: { driver: "claudeAgent", enabled: true, displayName: "Personal" },
+          claudeAgent_2: { driver: "claudeAgent", enabled: true, displayName: "Work" },
+        },
+      },
+    });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+    await page.getByRole("button", { name: "Machines", exact: true }).click();
+    await expect.element(page.getByRole("searchbox", { name: "Find a chat" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Switch account", exact: true }).click();
+    await expect.element(page.getByRole("radio", { name: "This chat only" })).toBeChecked();
+    await expect
+      .element(page.getByRole("radio", { name: "All affected chats on this machine" }))
+      .toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Switch account" }).click();
+    await vi.waitFor(() =>
+      expect(
+        dispatchedCommands().filter((command) => command.type === "thread.model-selection.set"),
+      ).toEqual([
+        expect.objectContaining({
+          threadId: thread.id,
+          modelSelection: expect.objectContaining({ instanceId: "claudeAgent_2" }),
+        }),
+      ]),
+    );
+  },
+);

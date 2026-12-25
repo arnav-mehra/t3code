@@ -1,3 +1,5 @@
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
@@ -19,7 +21,11 @@ import { terminalContextDisplayLabels } from "~/lib/terminalContext";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useTerminalLabelsByThreadKey } from "~/state/terminalSessions";
-import { resolveSidebarRowAccessibility, setFileDragActive } from "../Sidebar.logic";
+import {
+  animateSidebarLayoutChanges,
+  resolveSidebarRowAccessibility,
+  setFileDragActive,
+} from "../Sidebar.logic";
 import { usePendingKeyOwners } from "../chat/pendingKeys";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
@@ -31,6 +37,8 @@ import {
   type DraftSessionState,
 } from "../../composerDraftStore";
 import {
+  SIDEBAR_SORTABLE_DRAG_DISABLED,
+  SIDEBAR_SORTABLE_DRAG_ENABLED,
   draftPenClassName,
   draftSurfaceClassName,
   JUMP_HINT_SLOT_CLASS_NAME,
@@ -141,7 +149,8 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     source: ContextMenuSource,
   ) => void;
   grouped?: boolean | undefined;
-  onDraftDrag?: ((id: DraftId | null) => void) | undefined;
+  sortable?: boolean;
+  dragInGroup?: boolean | undefined;
   onFileDrop: (draftId: DraftId, files: File[]) => void;
 }) {
   const { draftId, onContextMenu, onDiscard, onFileDrop, onNavigate } = props;
@@ -208,6 +217,11 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     event.preventDefault();
     onContextMenu(draftId, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
   };
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: `draft:${draftId}`,
+    disabled: props.sortable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
+    animateLayoutChanges: animateSidebarLayoutChanges,
+  });
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const fileDropHandlers = makeWorkspaceFileDropHandlers({
     setDragActive: (active) => setFileDragActive(setIsFileDragOver, active),
@@ -221,10 +235,14 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   };
   return (
     <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
       data-grouped-draft={props.grouped || undefined}
       className={cn(
         "list-none py-0.5",
-        props.grouped && "ps-5 [transform:translate3d(0,var(--sidebar-group-drag-y,0px),0)]",
+        isDragging && "relative z-20 bg-sidebar shadow-md",
+        (isDragging ? props.dragInGroup : props.grouped) && "ps-5",
+        props.grouped && "[transform:translate3d(0,var(--sidebar-group-drag-y,0px),0)]",
       )}
     >
       <div
@@ -234,14 +252,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         aria-label={accessibility.label}
         aria-current={accessibility.current}
         data-testid="sidebar-draft-row"
-        draggable={Boolean(props.onDraftDrag)}
-        onDragStart={(event) => {
-          if (!props.onDraftDrag) return;
-          event.dataTransfer.effectAllowed = "move";
-          event.dataTransfer.setData("application/x-t3-sidebar-draft", draftId);
-          props.onDraftDrag(draftId);
-        }}
-        onDragEnd={() => props.onDraftDrag?.(null)}
+        {...listeners}
         className={cn(
           "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           props.isActive
@@ -390,7 +401,8 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
     source: ContextMenuSource,
   ) => void;
   grouped?: boolean | undefined;
-  onDraftDrag?: ((id: DraftId | null) => void) | undefined;
+  sortable?: boolean;
+  dragInGroup?: boolean | undefined;
   onFileDropDraft: (draftId: DraftId, files: File[]) => void;
 }) {
   const pendingOwners = usePendingKeyOwners();
@@ -429,8 +441,9 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             key={draftId}
             draftId={draftId}
             composer={composer}
-            grouped={props.grouped}
-            onDraftDrag={props.onDraftDrag}
+            grouped={props.grouped && Boolean(session.group)}
+            sortable={props.sortable ?? false}
+            dragInGroup={props.dragInGroup}
             fallbackLabel={
               draftTerminalLabel(session, props.terminalLabels) ??
               (pendingOwners.has(draftId) ? gt`API key` : gt`New thread`)

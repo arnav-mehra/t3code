@@ -238,6 +238,7 @@ const boxProjects: ReadonlyArray<Project> = [
 ];
 
 interface BoxOptions {
+  readonly accounts?: readonly ServerProvider[];
   readonly launches?: DelegateLaunches.DelegateLaunches["Service"];
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly workspaceRoot?: string;
@@ -800,7 +801,7 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
         ),
       ),
     ),
-    Layer.provide(ProviderRegistryMock.layer([boxClaude])),
+    Layer.provide(ProviderRegistryMock.layer(options?.accounts ?? [boxClaude])),
     Layer.provide(ProviderAdapterRegistry.layerFromAdapters([boxClaudeAdapter])),
     Layer.provide(
       Layer.effect(
@@ -1219,6 +1220,47 @@ const setupDelegation = (options?: {
     yield* seedParent(a, options?.parentModelSelection);
     return { thread, b, offers, database, a };
   });
+
+it.effect.each([true, false])(
+  "checks quota on the destination while respecting an explicit account (%s)",
+  (explicit) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const workId = ProviderInstanceId.make("codex_2");
+        const work: ServerProvider = {
+          ...boxClaude,
+          driver,
+          instanceId: workId,
+          models: [
+            { slug: modelSelection.model, name: "GPT", isCustom: false, capabilities: null },
+          ],
+        };
+        const personal: ServerProvider = {
+          ...work,
+          instanceId,
+          usageLimits: {
+            checkedAt: work.checkedAt,
+            windows: [{ id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 100 }],
+          },
+        };
+        const { thread, a, b } = yield* setupDelegation({ box: { accounts: [personal, work] } });
+        yield* b.settings.updateSettings({
+          providerInstances: { [workId]: { driver, enabled: true } },
+        });
+        const result = yield* a.call("delegate_task", {
+          task: "Run on the box",
+          target: {
+            environmentId: box.environmentId,
+            ...(explicit ? { providerInstanceId: instanceId } : {}),
+          },
+        });
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        expect((yield* Ref.get(thread.launchedWith))?.modelSelection.instanceId).toEqual(
+          explicit ? instanceId : workId,
+        );
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
 
 it.effect("reports a usage hold on the box only while the delegated attempt is queued", () =>
   Effect.scoped(

@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -10,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   type LimitAccount,
+  availableDelegateAccount,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
@@ -1321,4 +1323,67 @@ describe("sameUsageLimitCommandCoverage", () => {
     expect(sameUsageLimitCommandCoverage(withCodex, withCodexLater)).toBe(true);
     expect(sameUsageLimitCommandCoverage(withCodex, [{ ...base, accounts: [] }])).toBe(false);
   });
+});
+
+it("routes only limited delegates to an enabled same-model account on the destination", () => {
+  const project = ProjectId.make("project");
+  const instanceId = ProviderInstanceId.make("codex_2");
+  const personal = provider({});
+  const work = provider({
+    instanceId,
+    models: [{ slug: "gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+  });
+  const selection = { instanceId: personal.instanceId, model: "gpt-5" };
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    providerInstances: { [instanceId]: { driver: work.driver, enabled: true } },
+  };
+  const blocked = provider({
+    usageLimits: { checkedAt: personal.checkedAt, windows: [{ ...window, usedPercent: 100 }] },
+  });
+  expect(
+    availableDelegateAccount(selection, [personal, work], settings, project, now),
+  ).toBeUndefined();
+  expect(availableDelegateAccount(selection, [blocked, work], settings, project, now)).toEqual(
+    instanceId,
+  );
+  expect(
+    availableDelegateAccount(selection, [personal, work], settings, project, now, [
+      [personal.instanceId, "gpt-5"],
+    ]),
+  ).toEqual(instanceId);
+  expect(
+    availableDelegateAccount(selection, [blocked, work], settings, project, now, [
+      [work.instanceId, null],
+    ]),
+  ).toBeUndefined();
+  expect(
+    availableDelegateAccount(selection, [blocked, work], DEFAULT_SERVER_SETTINGS, project, now),
+  ).toBeUndefined();
+  expect(
+    availableDelegateAccount(
+      selection,
+      [blocked, work],
+      settings,
+      project,
+      Date.parse(window.resetsAt),
+    ),
+  ).toBeUndefined();
+  for (const override of [
+    { driver: ProviderDriverKind.make("claudeAgent") },
+    { models: [] },
+    { enabled: false },
+    { auth: { status: "unauthenticated" as const } },
+    { usageLimits: blocked.usageLimits },
+  ]) {
+    expect(
+      availableDelegateAccount(
+        selection,
+        [blocked, { ...work, ...override }],
+        settings,
+        project,
+        now,
+      ),
+    ).toBeUndefined();
+  }
 });

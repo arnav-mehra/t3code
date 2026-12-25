@@ -23,6 +23,7 @@ import {
   type ProjectTrackedFolder,
   type ProviderApprovalDecision,
   type ProviderInteractionMode,
+  type ProviderInstanceId,
   type ProviderUserInputAnswers,
   type RunId,
   type RuntimeMode,
@@ -290,6 +291,7 @@ export interface MergeThreadBackInput extends CommandMetadata {
 }
 
 export interface ResumeThreadQueueInput extends ThreadCommandInput {
+  readonly resumeWithAccount?: ProviderInstanceId;
   readonly runId?: RunId;
 }
 
@@ -1289,7 +1291,11 @@ export const resumeThreadQueue = Effect.fn("EnvironmentCommands.resumeThreadQueu
     dispatch({
       ...(input.runId === undefined
         ? { type: "queue.resume" as const }
-        : { type: "queued-run.start" as const, runId: input.runId }),
+        : {
+            type: "queued-run.start" as const,
+            runId: input.runId,
+            ...(input.resumeWithAccount ? { resumeWithAccount: input.resumeWithAccount } : {}),
+          }),
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
     }),

@@ -149,6 +149,68 @@ export function exhaustedUsageWindow(
   }
 }
 
+export function sameUsageAccount(left: ServerProvider, right: ServerProvider) {
+  const fingerprint = left.usageLimits?.credentialFingerprint;
+  if (fingerprint && fingerprint === right.usageLimits?.credentialFingerprint) return true;
+  if (left.driver !== right.driver) return false;
+  if (
+    left.auth.workspaceId &&
+    right.auth.workspaceId &&
+    left.auth.workspaceId !== right.auth.workspaceId
+  )
+    return false;
+  return Boolean(
+    (left.auth.profileId && left.auth.profileId === right.auth.profileId) ||
+    (left.auth.email && left.auth.email.toLowerCase() === right.auth.email?.toLowerCase()),
+  );
+}
+
+/** Only new delegations without an explicit account may use another subscription.
+ * Keep the driver and model, and let the normal launch validation check options and policy. */
+export function availableDelegateAccount(
+  selection: ModelSelection,
+  providers: readonly ServerProvider[],
+  settings: ServerSettings,
+  projectId: ProjectId,
+  now: number,
+  blocks: readonly (readonly [ProviderInstanceId, string | null])[] = [],
+  requested?: ProviderInstanceId,
+): ProviderInstanceId | undefined {
+  const current = providers.find((p) => p.instanceId === selection.instanceId);
+  const limited = (p: ServerProvider) =>
+    exhaustedUsageWindow(p, now, selection.model) !== undefined ||
+    blocks.some(
+      ([id, model]) => id === p.instanceId && (model === null || model === selection.model),
+    );
+  if (!current || (!requested && !limited(current))) return;
+  const candidates = providers.filter(
+    (p) =>
+      p.instanceId !== current.instanceId &&
+      p.driver === current.driver &&
+      (!requested || p.instanceId === requested) &&
+      p.enabled &&
+      p.installed &&
+      p.status === "ready" &&
+      isProviderAvailable(p) &&
+      p.auth.status === "authenticated" &&
+      !sameUsageAccount(current, p) &&
+      !(p.usageLimits?.zeroSpendCap && !p.usageLimits.windows.length) &&
+      resolveProjectProviderInstanceEnabled(settings, projectId, p.instanceId) &&
+      p.models.some(
+        (m) =>
+          (m.slug === selection.model || m.aliases?.includes(selection.model)) &&
+          !m.isLegacy &&
+          !p.subProviders?.some((sub) => sub.name === m.subProvider && sub.unavailableReason),
+      ) &&
+      !limited(p),
+  );
+  const preferred =
+    settings.projectSettingsOverrides[projectId]?.defaultModelSelection ??
+    settings.defaultModelSelection;
+  return (candidates.find((p) => p.instanceId === preferred?.instanceId) ?? candidates[0])
+    ?.instanceId;
+}
+
 export function resolveNewThreadModelSelection(input: {
   readonly defaultSelection: ModelSelection | null;
   readonly explicitSelection?: ModelSelection | null;

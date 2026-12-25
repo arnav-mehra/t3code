@@ -1028,6 +1028,7 @@ describe("composerDraftStore project draft thread mapping", () => {
     store.setLogicalProjectDraftThreadId(logicalKey, projectRef, otherDraftId, {
       threadId: otherThreadId,
       group,
+      sidebarPosition: { section: "active", orderKey: "hm" },
     });
 
     // An ordinary New thread still opens its own draft, and never the group's.
@@ -1049,6 +1050,7 @@ describe("composerDraftStore project draft thread mapping", () => {
       environmentId: OTHER_TEST_ENVIRONMENT_ID,
       logicalProjectKey: logicalKey,
       group,
+      sidebarPosition: { section: "active", orderKey: "hm" },
     });
     expect(hydrated.draftThreadsByThreadKey[draftId]?.group).toBeUndefined();
     expect(hydrated.logicalProjectDraftThreadKeyByLogicalProjectKey[logicalKey]).toBe(draftId);
