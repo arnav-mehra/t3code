@@ -1,9 +1,11 @@
-import { type ResourceMonitorProcessSample, ThreadId } from "@t3tools/contracts";
+import { type ResourceMonitorProcessSample } from "@t3tools/contracts/resourceTelemetry";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { AgentScope, type AgentProcess } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { ServerSettingsService } from "../serverSettings.ts";
 import {
   signalVerified,

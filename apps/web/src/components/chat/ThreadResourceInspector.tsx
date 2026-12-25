@@ -1,9 +1,5 @@
-import {
-  AuthDiagnosticsReadScope,
-  AuthEnvironmentMaintainScope,
-  type EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthDiagnosticsReadScope, AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT, T } from "gt-react";
 import { ActivityIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";

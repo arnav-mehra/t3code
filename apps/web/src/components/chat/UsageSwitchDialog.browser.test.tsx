@@ -1,11 +1,6 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  RunId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
@@ -13,7 +8,8 @@ import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { UsageSwitchDialog } from "./UsageSwitchDialog";
 import { RegistryContext } from "@effect/atom-react";
 import { environmentThreadShells } from "../../state/threads";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { makeThreadFixture } from "../../test-fixtures";
 import { useComposerDraftStore } from "../../composerDraftStore";

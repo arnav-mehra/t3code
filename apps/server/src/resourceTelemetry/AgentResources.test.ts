@@ -4,11 +4,11 @@ import {
   idleListeners,
   IdleServerTimer,
 } from "./IdleDevServers.ts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
-  DEFAULT_SERVER_SETTINGS,
   type ResourceMonitorProcessSample,
   type ResourceMonitorSnapshotEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
 import { describe, it, expect } from "@effect/vitest";
 import {
   markSurvivors,

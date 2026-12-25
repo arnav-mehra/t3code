@@ -1,3 +1,4 @@
+import { retryClerkLoad } from "../clerk/clerkLoadFailure";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
@@ -7,7 +8,7 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
-import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import { availableDelegateAccount, exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { useGT, useMessages } from "gt-react";
 import { MonitorCogIcon } from "lucide-react";
@@ -44,7 +45,7 @@ export function Reconnect({ environment }: { readonly environment: EnvironmentPr
   const gt = useGT();
   const m = useMessages();
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
-  const { phase } = environment.connection;
+  const { phase, signInMissing } = environment.connection;
   if (!environment.entry.enabled || phase === "connected" || phase === "unsupported") return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -53,9 +54,9 @@ export function Reconnect({ environment }: { readonly environment: EnvironmentPr
         size="xs"
         variant="outline"
         disabled={phase === "connecting"}
-        onClick={() => void retryNow(environment.environmentId)}
+        onClick={signInMissing ? retryClerkLoad : () => void retryNow(environment.environmentId)}
       >
-        {gt`Reconnect`}
+        {signInMissing ? gt`Reload` : gt`Reconnect`}
       </Button>
     </div>
   );

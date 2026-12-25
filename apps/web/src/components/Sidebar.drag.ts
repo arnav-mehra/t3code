@@ -1,4 +1,4 @@
-import type { ThreadGroup } from "@t3tools/contracts";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { closestCenter, type CollisionDetection, type Modifier } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
 import {

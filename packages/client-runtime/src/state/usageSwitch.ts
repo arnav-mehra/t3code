@@ -1,4 +1,4 @@
-import type { ServerProvider } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { threadAwaitsAdoption, threadCanStartHandoff } from "./peerLinks.ts";

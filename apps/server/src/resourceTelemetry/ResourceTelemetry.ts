@@ -1,15 +1,15 @@
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { processIdentityKey as cleanupKey } from "./Model.ts";
 import { AgentActivity, LeftoverTracker } from "./AgentResources.ts";
+import type { HostPowerSnapshot } from "@t3tools/contracts/background";
 import type {
   DesktopHostTelemetrySnapshot,
-  HostPowerSnapshot,
   ResourceMonitorSnapshotEvent,
   ResourceTelemetryHealth,
   ResourceTelemetryHistoryInput,
   ResourceTelemetryRetryResult,
   ResourceTelemetrySnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

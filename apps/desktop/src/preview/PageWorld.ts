@@ -24,6 +24,8 @@ export function installPageWorld(host: PageWorldHost) {
     };
   }
   if (host.invokePasskey) installPasskeyBridge(host.invokePasskey);
+  // Browsers ignore close() in a tab no script opened; Electron would destroy the guest and its tab.
+  window.close = () => {};
   return {
     elementContext: async (element: Element) => {
       const context = await getElementContext(element);

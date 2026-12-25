@@ -1,5 +1,5 @@
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   threadRuntimeIsActive,

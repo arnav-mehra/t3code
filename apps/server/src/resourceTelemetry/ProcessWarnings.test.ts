@@ -1,8 +1,6 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ThreadId,
-  type ResourceMonitorProcessSample,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ResourceMonitorProcessSample } from "@t3tools/contracts/resourceTelemetry";
 import { describe, it, expect } from "@effect/vitest";
 import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";

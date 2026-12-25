@@ -1,8 +1,8 @@
 import type {
   ResourceMonitorProcessSample,
   ResourceMonitorSnapshotEvent,
-  ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { AgentProcess } from "@t3tools/shared/AgentScope";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,5 @@
-import type { ResourceMonitorProcessSample, ThreadId } from "@t3tools/contracts";
+import type { ResourceMonitorProcessSample } from "@t3tools/contracts/resourceTelemetry";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { AgentScope, type AgentProcess } from "@t3tools/shared/AgentScope";
 import * as Effect from "effect/Effect";
 

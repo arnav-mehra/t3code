@@ -11,8 +11,8 @@ import { T, useGT } from "gt-react";
 import { memo, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
-import { Atom } from "effect/reactivity";
-import { isLiveSubagentShell } from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
+import { isLiveSubagentShell } from "@t3tools/contracts/orchestrationV2";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { threadEnvironment } from "../../state/threads";
 import { environmentPresentations } from "../../state/presentation";
@@ -306,7 +306,8 @@ function SidebarUtilityItem({
   onClick: () => void;
 }) {
   return (
-    <SidebarMenuItem className="shrink-0">
+    // Shrinks only when the footer row runs out of room.
+    <SidebarMenuItem className="min-w-0 *:max-w-full">
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
@@ -417,8 +418,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         </>
       )}
       <SidebarThreadUndoNotice />
-      <SidebarUpdatePill />
       <SidebarHostPressureWarning />
+      <SidebarUpdatePill />
     </SidebarMenu>
   );
 });

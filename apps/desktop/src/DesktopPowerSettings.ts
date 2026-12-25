@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
-import { ServerSettings, type ClientSettings } from "@t3tools/contracts";
+import { ServerSettings, type ClientSettings } from "@t3tools/contracts/settings";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Electron from "electron";
 import * as ElectronApp from "./electron/ElectronApp.ts";

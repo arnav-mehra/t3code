@@ -1,11 +1,9 @@
 import { useEnvironmentLabel } from "../../state/environments";
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironmentScope } from "../../state/session";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import {
   exhaustedUsageWindow,
