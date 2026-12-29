@@ -41,7 +41,11 @@ vi.mock("react-native", () => ({
     </button>
   ),
 }));
+vi.mock("../../lib/uuid", () => ({ uuidv4: () => "workflow-id" }));
+vi.mock("../../state/entities", () => ({ useEnvironmentServerConfig: () => null }));
+vi.mock("../threads/ThreadSettingsSheet", () => ({ ThreadSettingsPickerScreen: () => null }));
 vi.mock("@effect/atom-react", () => ({
+  useAtom: () => [null, vi.fn()],
   useAtomValue: () => AsyncResult.success({}),
   useAtomSet: () => () => {},
 }));
