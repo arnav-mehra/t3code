@@ -268,7 +268,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     modelSelection,
     attachments,
     investigate,
-  }: TextGenerationOperations.Request<S>): Effect.fn.Return<
+  }: TextGenerationOperations.Request<S, TextGenerationOperations.Operation>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
     S["DecodingServices"]

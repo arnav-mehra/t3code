@@ -44,14 +44,17 @@ export type AutopilotRunner = (
 ) => Effect.Effect<typeof AutopilotDecision.Type, TextGenerationError>;
 
 /** Opt-in only for runners with a dedicated isolated execution mode. */
-export function withAutopilot(name: string, run: Runner) {
+export function withAutopilot(name: string, run: Runner<Operation>) {
   const autopilot: AutopilotRunner = (input) =>
     run({ ...input, operation: "autopilot", outputSchema: AutopilotDecision });
   return { ...fromRunner(name, run, { enforcesOutputSchema: true }), autopilot };
 }
 
-export interface Request<S extends Schema.Top> {
-  readonly operation: Operation;
+export interface Request<
+  S extends Schema.Top,
+  Op extends Operation = keyof ProviderTextGeneration,
+> {
+  readonly operation: Op;
   readonly cwd: string;
   readonly prompt: string;
   readonly outputSchema: S;
@@ -77,8 +80,8 @@ export const investigationUnsupported = (operation: Operation, provider: string)
     detail: `${provider} cannot investigate a checkout read-only. Choose another review guide model, or source control writer model when none is set.`,
   });
 
-export type Runner = <S extends Schema.Top>(
-  request: Request<S>,
+export type Runner<Op extends Operation = keyof ProviderTextGeneration> = <S extends Schema.Top>(
+  request: Request<S, Op>,
 ) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
 
 export const withoutInvestigation =
