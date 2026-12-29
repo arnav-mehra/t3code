@@ -197,7 +197,7 @@ function AutopilotModelPicker({
       instanceEntries={entries}
       modelOptionsByInstance={models}
       triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME + " group/model-trigger max-w-full"}
-      triggerAriaLabel={gt`Default agent`}
+      settingLabel={gt`Default agent`}
       {...(selection.model === "default"
         ? { triggerLabel: draft.provider + " · " + gt`Default` }
         : {})}

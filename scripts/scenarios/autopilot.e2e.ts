@@ -87,11 +87,14 @@ test(
       }).pipe(Effect.scoped),
     );
     await t3.open("/settings/threads");
-    await screen.getByRole("button", "GPT Demo", { exact: true }).waitFor();
+    await screen
+      .getByRole("button", /GPT Demo/)
+      .first()
+      .waitFor();
     await screen.getByText("Add workflow").tap();
     await screen.getByRole("textbox", "Title", { exact: true }).fill("Ship a fix");
     await screen.getByRole("textbox", "Workflow prompt").fill("Verify the fix, then stop.");
-    await screen.getByRole("button", "Default agent").tap();
+    await screen.getByRole("button", /^Default agent/).tap();
     await browser.locator("[data-model-picker-effort]").waitFor();
     await screen.getByRole("combobox", /Search models/).fill("Demo");
     await screen.getByRole("option", /Demo/).tap();
