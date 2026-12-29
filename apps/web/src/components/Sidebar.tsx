@@ -225,7 +225,7 @@ import {
   planSidebarThreadDrop,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
-  draftDropPosition,
+  planSidebarDraftDrop,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
   resolveSidebarReorderableThreadKeys,
@@ -2803,8 +2803,7 @@ export default function Sidebar({
     const settledRows = rowsOf(renderedSettledThreads, "settled");
     items.push({ kind: "marker", marker: "settled-placeholder" });
     items.push(...settledRows);
-    // Include local rows when a draft moves. Server drop plans must never assign keys to drafts.
-    if (!draftRows.size || (dragState && !draftRows.has(dragState.activeKey))) return items;
+    if (!draftRows.size) return items;
     const withDrafts: SidebarListItem[] = [];
     const addDraftRows = (anchor: string) => {
       for (const id of draftsAfterRow.get(anchor) ?? [])
@@ -2812,7 +2811,13 @@ export default function Sidebar({
     };
     for (const item of items) {
       withDrafts.push(item);
-      if (item.kind === "marker" && item.marker === "pinned-header") addDraftRows("draft-sessions");
+      // Only drafts can move into the unsent block above Pinned.
+      if (
+        item.kind === "marker" &&
+        item.marker === "pinned-header" &&
+        (!dragState || draftRows.has(dragState.activeKey))
+      )
+        addDraftRows("draft-sessions");
       addDraftRows(item.kind === "marker" ? item.marker : item.key);
     }
     return withDrafts;
@@ -2906,6 +2911,39 @@ export default function Sidebar({
       : resolveDraggedSettledOrder(dragState, threadByKey, settledThreads);
   const draggedKey = dragState?.activeKey;
   const dragActivationY = dragState?.activationY;
+  const dragOrder = (() => {
+    if (!dragState || !draftRows.size)
+      return {
+        pinnedOrder: pinnedKeys,
+        activeOrder: activeKeys,
+        pinnedKeysById,
+        activeKeysById,
+        reorderableKeys,
+      };
+    const pinned = new Map(pinnedKeysById);
+    const active = new Map(activeKeysById);
+    const writable = new Set(reorderableKeys);
+    const pinnedOrder: string[] = [];
+    const activeOrder: string[] = [];
+    for (const item of sidebarListItems) {
+      if (item.kind !== "thread" || (item.section !== "pinned" && item.section !== "active"))
+        continue;
+      const draftId = draftIdByRowKey.get(item.key);
+      if (draftId) {
+        writable.add(item.key);
+        if (looseDraftKeys.has(item.key)) continue;
+        (item.section === "pinned" ? pinned : active).set(item.key, draftOrder(draftId));
+      }
+      (item.section === "pinned" ? pinnedOrder : activeOrder).push(item.key);
+    }
+    return {
+      pinnedOrder,
+      activeOrder,
+      pinnedKeysById: pinned,
+      activeKeysById: active,
+      reorderableKeys: writable,
+    };
+  })();
   // What dropping the dragged row on `overId` does. Null when the drop changes nothing.
   const planDrop = (activeKey: string, overId: string, append = false) => {
     const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId, append);
@@ -2920,26 +2958,32 @@ export default function Sidebar({
         (group && !readEnvironmentThreadGroupsEnabled(draft.environmentId))
       )
         return null;
-      const keys = new Map(target.section === "pinned" ? pinnedKeysById : activeKeysById);
-      for (const [key, id] of draftIdByRowKey) {
-        if (!looseDraftKeys.has(key)) keys.set(key, draftOrder(id));
-      }
-      const position = draftDropPosition(target, activeKey, keys, looseDraftKeys);
-      return position ? { draftId, draftGroup: group, position } : null;
+      const move = planSidebarDraftDrop(
+        {
+          ...dragOrder,
+          activeKey,
+          target,
+        },
+        looseDraftKeys,
+      );
+      return move ? { draftId, draftGroup: group, ...move } : null;
     }
     const outline = groupOutlines.get(activeKey);
     if (outline) {
       const pinned = target.section === "pinned";
       const order = pinned ? target.pinnedOrder : target.activeOrder;
-      const current = pinned ? pinnedKeys : activeKeys;
+      const current = pinned ? dragOrder.pinnedOrder : dragOrder.activeOrder;
       if (order.every((key, index) => key === current[index])) return null;
       // Unpinned members of a pinned group follow its pinned members and hold no place of their own.
       const members = outline.members.filter((member) => !pinned || member.pinnedAt != null);
+      const memberKeys = new Set(members.map(threadShellKey));
       const assignments = planSidebarGroupMove({
-        members: members.map(threadShellKey),
+        members: order.filter(
+          (key) => memberKeys.has(key) || draftRows.get(key)?.group === outline.group.id,
+        ),
         target,
-        keysById: pinned ? pinnedKeysById : activeKeysById,
-        reorderableKeys,
+        keysById: pinned ? dragOrder.pinnedKeysById : dragOrder.activeKeysById,
+        reorderableKeys: dragOrder.reorderableKeys,
       });
       const thread = members[0];
       if (!assignments || !thread) return null;
@@ -2972,11 +3016,7 @@ export default function Sidebar({
       activeSettled: thread.settledOverride === "settled",
       supportsSettlement: serverConfigs.has(thread.environmentId),
       target,
-      pinnedOrder: pinnedKeys,
-      pinnedKeysById,
-      reorderableKeys,
-      activeOrder: activeKeys,
-      activeKeysById,
+      ...dragOrder,
     });
     // A pin with no key goes to the top of Pinned, and the thread's group would go with it.
     if (
@@ -3001,7 +3041,7 @@ export default function Sidebar({
       // No plan also means the order could not be written. Only a drop that keeps the order and
       // leaves the group's first place alone can change the group with no key write.
       const order = target.section === "pinned" ? target.pinnedOrder : target.activeOrder;
-      const current = target.section === "pinned" ? pinnedKeys : activeKeys;
+      const current = target.section === "pinned" ? dragOrder.pinnedOrder : dragOrder.activeOrder;
       if (
         group === undefined ||
         target.section !== source ||
@@ -3033,17 +3073,109 @@ export default function Sidebar({
             event.collisions?.[0]?.data?.append === true,
           );
     if (planned === null) return;
-    if (planned.draftId !== undefined) {
-      const store = useComposerDraftStore.getState();
-      const draft = store.getDraftSession(planned.draftId);
-      if (!draft || draft.promotedTo != null) return;
-      store.setLogicalProjectDraftThreadId(
-        draft.logicalProjectKey,
-        scopeProjectRef(draft.environmentId, draft.projectId),
-        planned.draftId,
-        { group: planned.draftGroup, sidebarPosition: planned.position },
-      );
-      if (planned.draftGroup) expandGroup(planned.draftGroup.id);
+    let drop: SidebarOptimisticDrop | undefined;
+    const run = async (operation: Promise<AtomCommandResult<unknown, unknown>>, title: string) => {
+      const result = await operation;
+      if (result._tag === "Success") return true;
+      if (drop) setOptimisticDrop((current) => (current === drop ? null : current));
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title,
+            description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+          }),
+        );
+      }
+      return false;
+    };
+    const applyKeys = async (
+      keyWrites: readonly { readonly id: string; readonly orderKey: string }[],
+      active: boolean,
+      undo?: Array<() => Promise<boolean>>,
+    ) => {
+      for (const assignment of keyWrites) {
+        if (draftIdByRowKey.has(assignment.id)) continue;
+        const thread = threadByKey.get(assignment.id);
+        if (thread === undefined) return false;
+        const ref = scopeThreadRef(thread.environmentId, thread.id);
+        if (
+          !(await run(
+            active
+              ? reorderActiveThread(ref, assignment.orderKey)
+              : // An unpinned member of a pinned group has no key to reorder. The key pins it.
+                thread.pinnedAt == null
+                ? pinThread(ref, { orderKey: assignment.orderKey })
+                : reorderPinnedThread(ref, assignment.orderKey),
+            active ? gt`Failed to reorder active threads` : gt`Failed to reorder pinned threads`,
+          ))
+        )
+          return false;
+        if (!undo) continue;
+        const oldKey = active ? activeKeysById.get(assignment.id) : thread.pinOrderKey;
+        undo.push(async () => {
+          const current = readThreadShell(ref);
+          const key = active ? current?.activeOrderKey : current?.pinOrderKey;
+          if (key !== assignment.orderKey) return true;
+          if (!active && thread.pinnedAt == null)
+            return run(unpinThread(ref), gt`Failed to unpin thread`);
+          if (!oldKey) return true;
+          return active
+            ? run(reorderActiveThread(ref, oldKey), gt`Failed to reorder active threads`)
+            : run(reorderPinnedThread(ref, oldKey), gt`Failed to reorder pinned threads`);
+        });
+      }
+
+      // Wait for all server writes before committing local rows. A failed group move rolls back.
+      for (const { id, orderKey } of keyWrites) {
+        const draftId = draftIdByRowKey.get(id);
+        if (!draftId) continue;
+        const store = useComposerDraftStore.getState();
+        const draft = store.getDraftSession(draftId);
+        if (draft && draft.promotedTo == null)
+          store.setDraftThreadContext(draftId, {
+            sidebarPosition: { section: active ? "active" : "pinned", orderKey },
+          });
+      }
+      return true;
+    };
+    if ("draftId" in planned) {
+      const { draftId, draftGroup, position, assignments } = planned;
+      if (
+        !checkThreadOperations(
+          assignments.flatMap(({ id }) => {
+            const thread = threadByKey.get(id);
+            return thread ? [thread] : [];
+          }),
+          undefined,
+          messages,
+        )
+      )
+        return;
+      void (async () => {
+        if (assignments.length && !(await applyKeys(assignments, position.section === "active")))
+          return;
+        const store = useComposerDraftStore.getState();
+        const draft = store.getDraftSession(draftId);
+        if (
+          !draft ||
+          draft.promotedTo != null ||
+          draft.sidebarPosition !== draftSessions[draftId]?.sidebarPosition
+        )
+          return;
+        if (draft.group?.id === draftGroup?.id) {
+          store.setDraftThreadContext(draftId, { sidebarPosition: position });
+        } else {
+          store.setLogicalProjectDraftThreadId(
+            draft.logicalProjectKey,
+            scopeProjectRef(draft.environmentId, draft.projectId),
+            draftId,
+            { group: draftGroup, sidebarPosition: position },
+          );
+        }
+        if (draftGroup) expandGroup(draftGroup.id);
+      })();
       return;
     }
     const { plan, target, thread: activeThread, group } = planned;
@@ -3070,7 +3202,15 @@ export default function Sidebar({
       )
     )
       return;
-    const drop = {
+    const order =
+      plan.kind === "none"
+        ? target.section === "pinned"
+          ? target.pinnedOrder
+          : target.activeOrder
+        : plan.kind === "settle"
+          ? null
+          : plan.order;
+    drop = {
       key: activeKey,
       sourceSection: planned.source,
       section: target.section,
@@ -3079,43 +3219,22 @@ export default function Sidebar({
         plan.kind === "pin" ||
         plan.kind === "settle" ||
         (plan.kind === "move-active" && plan.unsnooze),
-      order:
-        plan.kind === "settle"
-          ? null
-          : plan.kind !== "none"
-            ? plan.order
-            : target.section === "pinned"
-              ? target.pinnedOrder
-              : target.activeOrder,
+      // The server can only acknowledge the persisted part of a mixed order.
+      order: order?.filter((id) => !draftIdByRowKey.has(id)) ?? null,
       // Stored keys, not sort keys: an unpinned row gaining its implied key is not a foreign write.
       keysAtDrop:
         target.section === "active"
           ? new Map([...threadByKey].map(([key, thread]) => [key, thread.activeOrderKey ?? null]))
           : pinnedKeysById,
-      assignedKeys: new Map(assignments.map(({ id, orderKey }) => [id, orderKey])),
+      assignedKeys: new Map(
+        assignments
+          .filter(({ id }) => !draftIdByRowKey.has(id))
+          .map(({ id, orderKey }) => [id, orderKey]),
+      ),
       ...(group ? { group } : {}),
     };
     setOptimisticDrop(drop);
     void (async () => {
-      const run = async (
-        operation: Promise<AtomCommandResult<unknown, unknown>>,
-        title: string,
-      ) => {
-        const result = await operation;
-        if (result._tag === "Success") return true;
-        setOptimisticDrop((current) => (current === drop ? null : current));
-        if (!isAtomCommandInterrupted(result)) {
-          const error = squashAtomCommandFailure(result);
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title,
-              description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
-            }),
-          );
-        }
-        return false;
-      };
       const changeGroup = (to: ThreadGroup | null, expectedGroup: ThreadGroup | null) =>
         run(
           setThreadGroup({
@@ -3198,41 +3317,7 @@ export default function Sidebar({
               : plan.kind === "none"
                 ? []
                 : plan.assignments;
-          for (const assignment of keyWrites) {
-            const thread = threadByKey.get(assignment.id);
-            if (thread === undefined) return false;
-            const ref = scopeThreadRef(thread.environmentId, thread.id);
-            if (
-              !(await run(
-                plan.kind === "move-active"
-                  ? reorderActiveThread(ref, assignment.orderKey)
-                  : // An unpinned member of a pinned group has no key to reorder. The key pins it.
-                    thread.pinnedAt == null
-                    ? pinThread(ref, { orderKey: assignment.orderKey })
-                    : reorderPinnedThread(ref, assignment.orderKey),
-                plan.kind === "move-active"
-                  ? gt`Failed to reorder active threads`
-                  : gt`Failed to reorder pinned threads`,
-              ))
-            )
-              return false;
-            if (!group) continue;
-            const active = plan.kind === "move-active";
-            const oldKey = active ? activeKeysById.get(assignment.id) : thread.pinOrderKey;
-            undo.push(async () => {
-              const current = readThreadShell(ref);
-              const key = active ? current?.activeOrderKey : current?.pinOrderKey;
-              if (key !== assignment.orderKey) return true;
-              if (!active && thread.pinnedAt == null)
-                return run(unpinThread(ref), gt`Failed to unpin thread`);
-              if (!oldKey) return true;
-              return active
-                ? run(reorderActiveThread(ref, oldKey), gt`Failed to reorder active threads`)
-                : run(reorderPinnedThread(ref, oldKey), gt`Failed to reorder pinned threads`);
-            });
-          }
-
-          return true;
+          return applyKeys(keyWrites, plan.kind === "move-active", group ? undo : undefined);
         },
       });
     })();
@@ -4497,6 +4582,7 @@ export default function Sidebar({
                           draftIds={ids}
                           grouped={key !== "draft-sessions"}
                           sortable={projectFolders === null && optimisticDrop === null}
+                          draggedGroup={draggedOutline?.group.id}
                           dragInGroup={dragState?.targetGroup != null}
                           routeDraftComposer={routeDraftComposer}
                           terminalLabels={draftTerminalLabels}

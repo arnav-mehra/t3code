@@ -735,6 +735,7 @@ interface ComposerDraftStoreState {
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
+      sidebarPosition?: typeof DraftSidebarPosition.Type;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1884,7 +1885,9 @@ function createDraftThreadState(
   const group = options?.group === undefined ? existingThread?.group : options.group;
   const sidebarPosition =
     options?.sidebarPosition ??
-    (options?.group === undefined ? existingThread?.sidebarPosition : undefined);
+    (options?.group === undefined || options.group?.id === existingThread?.group?.id
+      ? existingThread?.sidebarPosition
+      : undefined);
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -2563,6 +2566,7 @@ export function partializeComposerDraftStoreState(
       .filter(
         ([threadKey, draftThread]) =>
           mappedDraftKeys.has(threadKey) ||
+          draftThread.sidebarPosition !== undefined ||
           isDraftThreadPromoting(draftThread) ||
           composerDraftHasUserContent(state.draftsByThreadKey[threadKey]) ||
           state.sendingDraftsByThreadKey[threadKey] !== undefined ||
@@ -3241,6 +3245,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextLogicalProjectDraftThreadKeyByLogicalProjectKey,
                 previousThreadKeyForLogicalProject,
               ) &&
+              previousDraftThread?.sidebarPosition === undefined &&
               !isDraftThreadPromoting(previousDraftThread) &&
               !hasPendingKeys(previousThreadKeyForLogicalProject) &&
               countPreparingComposerImages(previousThreadKeyForLogicalProject) === 0 &&
@@ -3326,6 +3331,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.worktreeRepositories
                 : (options.worktreeRepositories ?? undefined);
+            const sidebarPosition = options.sidebarPosition ?? existing.sidebarPosition;
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3355,11 +3361,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
-              ...(existing.sidebarPosition ? { sidebarPosition: existing.sidebarPosition } : {}),
+              ...(sidebarPosition ? { sidebarPosition } : {}),
               ...(existing.groupAtEnd === true ? { groupAtEnd: true } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
             const isUnchanged =
+              sidebarPosition === existing.sidebarPosition &&
               nextDraftThread.environmentId === existing.environmentId &&
               nextDraftThread.projectId === existing.projectId &&
               nextDraftThread.logicalProjectKey === existing.logicalProjectKey &&

@@ -1043,6 +1043,9 @@ describe("composerDraftStore project draft thread mapping", () => {
       otherDraftId,
     );
 
+    // Reopening the group, then starting another chat there, must not discard a moved blank row.
+    next.setLogicalProjectDraftThreadId(logicalKey, projectRef, otherDraftId, { group });
+    next.setLogicalProjectDraftThreadId(logicalKey, projectRef, DraftId.make("another"), { group });
     // The empty group draft keeps its group when it moves machine and when the app reloads.
     next.setDraftThreadContext(otherDraftId, { projectRef: remoteProjectRef });
     const state = useComposerDraftStore.getState();

@@ -99,6 +99,12 @@ it("keeps draft previews current through edits, promotion and removal", async ()
   const nextDraftId = DraftId.make("next-draft-preview");
   await act(() => {
     initial.setProjectDraftThreadId(projectRef, nextDraftId, { threadId: ThreadId.make("next") });
+    initial.setDraftThreadContext(nextDraftId, {
+      sidebarPosition: { section: "active", orderKey: "k" },
+    });
+  });
+  await expect.element(row).toHaveAccessibleName("New thread, Unsent draft");
+  await act(() => {
     initial.setPrompt(nextDraftId, "Next draft preview");
   });
   await expect.element(row).toHaveAccessibleName("Next draft preview, Unsent draft");

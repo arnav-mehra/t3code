@@ -53,7 +53,11 @@ import {
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { readEnvironmentScope } from "../state/session";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "../state/session";
 import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -1693,13 +1697,31 @@ describe("sidebar thread group collapse", () => {
         threadId: ThreadId.make("draft-move"),
       });
       drafts.setPrompt(draftId, "Unsent prompt");
+      const reorder = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+      if (!groups) {
+        vi.mocked(useConnectedEnvironmentIds).mockReturnValue([proj.environmentId]);
+        vi.mocked(useEnvironmentsWithScope).mockReturnValue(new Set([proj.environmentId]));
+        vi.mocked(useEnvironmentScope).mockReturnValue(true);
+        vi.mocked(readEnvironmentScope).mockReturnValue(true);
+        vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+        vi.mocked(useOrchestrationCommand).mockReturnValue(reorder);
+        stack.defer(() => {
+          vi.mocked(useConnectedEnvironmentIds).mockRestore();
+          vi.mocked(useEnvironmentsWithScope).mockRestore();
+          vi.mocked(useEnvironmentScope).mockRestore();
+          vi.mocked(readEnvironmentScope).mockRestore();
+          vi.mocked(readEnvironmentServerConfigLoaded).mockRestore();
+          vi.mocked(useOrchestrationCommand).mockRestore();
+        });
+      }
       vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
       vi.mocked(useProjects).mockReturnValue([proj]);
       vi.mocked(useQuietThreadShells).mockReturnValue(
         [0, 1].map((index) => ({
           ...threadShell(proj.id, index),
-          // The ungrouped fixtures share a timestamp and thus an implied sort key.
-          ...(groups ? { group: { id: "layout-group", name: "Custom layout" } } : {}),
+          ...(groups
+            ? { group: { id: "layout-group", name: "Custom layout" } }
+            : { activeOrderKey: index ? "p" : "f", activeOrderAt: "2026-02-01T00:00:00.000Z" }),
         })),
       );
       await using screen = await render(
@@ -1748,6 +1770,19 @@ describe("sidebar thread group collapse", () => {
         );
         expect(ordered).toHaveLength(3);
         expect(ordered[1]?.textContent).toContain("Unsent prompt");
+        const key = drafts.getDraftSession(draftId)!.sidebarPosition!.orderKey;
+        expect(key > "f" && key < "p").toBe(true);
+        expect(reorder).not.toHaveBeenCalled();
+        for (const animation of screen.container.getAnimations({ subtree: true }))
+          animation.finish();
+        await drag(
+          first,
+          screen.container.querySelector<HTMLElement>('[data-testid="sidebar-draft-row"]')!,
+        );
+        expect(reorder).toHaveBeenCalledOnce();
+        const { threadId, orderKey } = reorder.mock.calls[0]![0].input;
+        expect(threadId).toBe("thread-0");
+        expect(orderKey > key && orderKey < "p").toBe(true);
         return;
       }
       await expect.element(screen.getByText("Custom layout").first()).toBeVisible();

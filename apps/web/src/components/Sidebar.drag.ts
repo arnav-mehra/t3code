@@ -413,7 +413,7 @@ export function createSidebarSortingStrategy(input: {
   };
 }
 
-// Drafts have no sortable id. Include them in both the drag transform and the scroll limit.
+// Grouped drafts have no server thread key. They still contribute to the carried height.
 export function carriedGroupRows(heading: Element | null, keys: ReadonlySet<string>) {
   const rows: HTMLElement[] = [];
   for (

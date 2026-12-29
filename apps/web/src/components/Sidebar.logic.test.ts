@@ -20,7 +20,7 @@ import {
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
   resolveThreadStatusPill,
-  draftDropPosition,
+  planSidebarDraftDrop,
   resolveSidebarDropTarget,
   sidebarMarkerId,
   planSidebarGroupMove,
@@ -602,20 +602,34 @@ describe("Working shelf (beta)", () => {
         ["a2", "p"],
       ]);
       const drop = (id: string) =>
-        draftDropPosition(
-          resolveSidebarDropTarget(rows, "draft", id)!,
-          "draft",
-          keys,
+        planSidebarDraftDrop(
+          {
+            activeKey: "draft",
+            target: resolveSidebarDropTarget(rows, "draft", id)!,
+            pinnedKeysById: keys,
+            activeKeysById: keys,
+            reorderableKeys: new Set(["draft", ...keys.keys()]),
+          },
           new Map([["draft", "d"]]),
         );
-      const active = drop("a1");
-      expect(active?.section).toBe("active");
-      expect(active!.orderKey > "f" && active!.orderKey < "p").toBe(true);
-      const pinned = drop("p1");
-      expect(pinned?.section).toBe("pinned");
-      expect(pinned!.orderKey > "j").toBe(true);
+      const active = drop("a1")!.position;
+      expect(active.section).toBe("active");
+      expect(active.orderKey > "f" && active.orderKey < "p").toBe(true);
+      const pinned = drop("p1")!.position;
+      expect(pinned.section).toBe("pinned");
+      expect(pinned.orderKey > "j").toBe(true);
       expect(drop("draft")).toBeNull();
       expect(drop("s1")).toBeNull();
+
+      // A draft needs a real gap on first send, even when the surrounding chats have equal keys.
+      keys.set("a2", "f");
+      const tied = drop("a1")!;
+      const updated = new Map(keys);
+      for (const { id, orderKey } of tied.assignments) updated.set(id, orderKey);
+      expect(tied.assignments).toHaveLength(1);
+      expect(
+        updated.get("a1")! < tied.position.orderKey && tied.position.orderKey < updated.get("a2")!,
+      ).toBe(true);
     });
 
     it("keeps reordering within the unsent block local", () => {
@@ -626,17 +640,21 @@ describe("Working shelf (beta)", () => {
         ...items.slice(1),
       ];
       const target = resolveSidebarDropTarget(rows, "d1", "d2")!;
-      const result = draftDropPosition(
-        target,
-        "d1",
-        new Map(),
+      const result = planSidebarDraftDrop(
+        {
+          target,
+          activeKey: "d1",
+          pinnedKeysById: new Map(),
+          activeKeysById: new Map(),
+          reorderableKeys: new Set(["d1", "d2"]),
+        },
         new Map([
           ["d1", "e"],
           ["d2", "j"],
         ]),
       );
-      expect(result?.section).toBe("draft");
-      expect(result!.orderKey > "j").toBe(true);
+      expect(result?.position.section).toBe("draft");
+      expect(result!.position.orderKey > "j").toBe(true);
     });
 
     it("never drops into the Working shelf, and keeps it out of the inbox order", () => {

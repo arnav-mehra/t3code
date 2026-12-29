@@ -537,22 +537,24 @@ export function resolveSidebarReorderableThreadKeys(input: {
   return draggableThreadKeys;
 }
 
-/** Local drafts only assign a key to themselves. Never rewrite a server row for an unsent chat. */
-export function draftDropPosition(
-  target: SidebarDropTarget,
-  key: string,
-  keys: ReadonlyMap<string, string | null>,
+export function planSidebarDraftDrop(
+  input: Pick<
+    Parameters<typeof planSidebarThreadDrop>[0],
+    "activeKey" | "pinnedKeysById" | "activeKeysById" | "reorderableKeys"
+  > & { readonly target: SidebarDropTarget },
   looseDraftKeys: ReadonlyMap<string, string>,
 ) {
+  const { target, activeKey: key } = input;
   if (target.stays || target.section === "settled") return null;
-  const order = target.section === "pinned" ? target.pinnedOrder : target.activeOrder;
+  const pinned = target.section === "pinned";
+  const order = pinned ? target.pinnedOrder : target.activeOrder;
   const index = order.indexOf(key);
   if (index < 0) return null;
   const previous = order[index - 1] ?? null;
   const next = order[index + 1] ?? null;
   // The unsent block precedes Pinned. Moving within it must not pin a future chat.
   if (
-    target.section === "pinned" &&
+    pinned &&
     !target.group &&
     ((next && looseDraftKeys.has(next)) ||
       (previous && looseDraftKeys.has(previous) && looseDraftKeys.has(key)))
@@ -561,22 +563,39 @@ export function draftDropPosition(
       previous ? (looseDraftKeys.get(previous) ?? null) : null,
       next ? (looseDraftKeys.get(next) ?? null) : null,
     );
-    return orderKey ? { section: "draft" as const, orderKey } : null;
+    return orderKey ? { position: { section: "draft" as const, orderKey }, assignments: [] } : null;
   }
-  const { before, after } = target.bounds ?? { before: previous, after: next };
-  const orderKey = orderKeysWithin(
-    {
-      before: before && looseDraftKeys.has(before) ? null : before,
-      after: after && looseDraftKeys.has(after) ? null : after,
-    },
-    keys,
-    1,
-    target.section,
-  )?.[0];
-  if (orderKey) return { section: target.section, orderKey };
 
-  // Equal timestamps and older keyless pins have no writable gap. Anchor the
-  // draft locally and give its first send the nearest representable slot.
+  const bound = (id: string | null) => (id && looseDraftKeys.has(id) ? null : id);
+  const before = bound(target.bounds ? target.bounds.before : previous);
+  const after = bound(target.bounds ? target.bounds.after : next);
+  const plan = planSidebarThreadDrop({
+    ...input,
+    // A draft has no server membership or group position to transfer. Plan an insertion into
+    // the destination even if only the group changed and the flat row order stayed the same.
+    activeSection: target.section,
+    pinnedOrder: [],
+    activeOrder: [],
+    target: {
+      section: target.section,
+      group: target.group,
+      activeOrder: target.activeOrder,
+      ...(target.above ? { above: target.above } : {}),
+      pinnedOrder: target.pinnedOrder.filter((id) => id === key || !looseDraftKeys.has(id)),
+      ...(target.bounds ? { bounds: { before, after } } : {}),
+    },
+  });
+  const writes =
+    plan.kind === "move-active" || plan.kind === "reorder-pinned" ? plan.assignments : [];
+  const orderKey = writes.find(({ id }) => id === key)?.orderKey;
+  if (orderKey)
+    return {
+      position: { section: target.section, orderKey },
+      assignments: writes.filter(({ id }) => id !== key),
+    };
+
+  // A local draft can still move between tied offline rows without writing to their machines.
+  const keys = pinned ? input.pinnedKeysById : input.activeKeysById;
   const lower = before ? keys.get(before) : null;
   const upper = after ? keys.get(after) : null;
   if (lower != null && upper != null && lower !== upper) return null;
@@ -586,7 +605,14 @@ export function draftDropPosition(
   const fallback = pinOrderKeyBetween(last, nextKey ? keys.get(nextKey)! : null);
   const afterRow = target.rows[target.rows.indexOf(key) - 1];
   return fallback
-    ? { section: target.section, orderKey: fallback, ...(afterRow ? { afterRow } : {}) }
+    ? {
+        position: {
+          section: target.section,
+          orderKey: fallback,
+          ...(afterRow ? { afterRow } : {}),
+        },
+        assignments: [],
+      }
     : null;
 }
 
