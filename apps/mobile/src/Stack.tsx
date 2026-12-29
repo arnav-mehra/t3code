@@ -134,6 +134,7 @@ import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguag
 import {
   SettingsEnvironmentMaintenanceRouteScreen,
   SettingsThreadsRouteScreen,
+  AutopilotModelRouteScreen,
   SettingsWorktreesRouteScreen,
   SettingsEnvironmentSourceControlRouteScreen,
 } from "./features/settings/SettingsServerControlsRouteScreen";
@@ -503,6 +504,10 @@ const SETTINGS_SCREENS = {
   SettingsScheduledTaskThread: createNativeStackScreen({
     screen: ScheduledTaskThreadPickerRouteScreen,
     options: settingsPage(),
+  }),
+  SettingsAutopilotModel: createNativeStackScreen({
+    screen: AutopilotModelRouteScreen,
+    options: THREAD_SETTINGS_ROUTE,
   }),
   SettingsScheduledTaskModel: createNativeStackScreen({
     screen: ScheduledTaskModelPickerRouteScreen,

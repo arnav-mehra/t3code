@@ -29,7 +29,26 @@ export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: 
 const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
   'Return only a JSON object with a single "transcription" string containing the cleaned transcript. This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
 
-export type Operation = keyof ProviderTextGeneration;
+export type Operation = keyof ProviderTextGeneration | "autopilot";
+
+export const AutopilotDecision = Schema.Struct({
+  action: Schema.Literals(["send", "pause", "done"]),
+  message: Schema.String.check(Schema.isMaxLength(6000)),
+});
+
+export type AutopilotRunner = (
+  input: Pick<
+    Request<typeof AutopilotDecision>,
+    "modelSelection" | "prompt" | "attachments" | "cwd"
+  >,
+) => Effect.Effect<typeof AutopilotDecision.Type, TextGenerationError>;
+
+/** Opt-in only for runners with a dedicated isolated execution mode. */
+export function withAutopilot(name: string, run: Runner) {
+  const autopilot: AutopilotRunner = (input) =>
+    run({ ...input, operation: "autopilot", outputSchema: AutopilotDecision });
+  return { ...fromRunner(name, run, { enforcesOutputSchema: true }), autopilot };
+}
 
 export interface Request<S extends Schema.Top> {
   readonly operation: Operation;

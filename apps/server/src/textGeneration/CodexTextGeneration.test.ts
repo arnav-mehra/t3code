@@ -17,6 +17,7 @@ import { CodexSettings } from "@t3tools/contracts/settings";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
+import type { AutopilotRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import type * as TextGeneration from "./TextGeneration.ts";
 import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
@@ -85,6 +86,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "  process.exit(0);",
         "}",
         'const originalArgs = ` ${args.join(" ")} `;',
+        `if (args.includes("--ignore-user-config") && (args.includes("-s") || !args.includes('permissions.autopilot.filesystem={":workspace_roots"="read"}') || !args.includes('default_permissions="autopilot"'))) fail("unrestricted view_image", 17);`,
         "let outputPath = null;",
         "let daybreak = true;",
         'let instructions = "";',
@@ -160,7 +162,9 @@ function withFakeCodexEnv<A, E, R>(
     defaultModel?: string;
     cliVersion?: string | null;
   },
-  effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
+  effectFn: (
+    textGeneration: TextGeneration.TextGeneration["Service"] & { autopilot: AutopilotRunner },
+  ) => Effect.Effect<A, E, R>,
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -189,6 +193,46 @@ function withFakeCodexEnv<A, E, R>(
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
+  it.effect("passes the chosen Autopilot effort to Codex", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ action: "done", message: "" }),
+        requireArg: '--config model_reasoning_effort="high"',
+      },
+      (service) =>
+        service
+          .autopilot({
+            cwd: process.cwd(),
+            modelSelection: {
+              ...DEFAULT_TEST_MODEL_SELECTION,
+              options: [{ id: "reasoningEffort", value: "high" }],
+            },
+            prompt: "Review visible messages",
+          })
+          .pipe(Effect.asVoid),
+    ),
+  );
+  it.effect("supervises without loading the account's tools or project instructions", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ action: "send", message: "Show the result." }),
+        launchArgs: "--config 'developer_instructions=hidden'",
+        mcpServers: 1,
+        requireArg:
+          "--ignore-user-config --ignore-rules --no-subagents --config features.shell_tool=false",
+        forbidArg: "--config developer_instructions=hidden",
+      },
+      (service) =>
+        Effect.gen(function* () {
+          const result = yield* service.autopilot({
+            cwd: process.cwd(),
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            prompt: "Review visible messages",
+          });
+          expect(result).toEqual({ action: "send", message: "Show the result." });
+        }),
+    ),
+  );
   it.effect("kills a stalled exec CLI when its request is interrupted", () =>
     Effect.gen(function* () {
       const probe = yield* makeProcessProbe;

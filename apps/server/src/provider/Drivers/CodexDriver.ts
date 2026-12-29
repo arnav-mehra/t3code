@@ -625,6 +625,7 @@ export const CodexDriver: ProviderDriver<
       beforeUpdate: codexHelper.invalidateAll,
       orchestrationAdapter,
       textGeneration,
+      autopilot: textGeneration.autopilot,
       investigatesCheckout: true,
     } satisfies ProviderInstance;
   }),

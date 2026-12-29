@@ -32,6 +32,9 @@ import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import * as TextGenerators from "./TextGenerators.ts";
+import * as AutopilotSupervisor from "./AutopilotSupervisor.ts";
+import { DEFAULT_AUTOPILOTS } from "@t3tools/contracts/settings";
+import * as FileSystem from "effect/FileSystem";
 
 const makeStaticSnapshot = (snapshot: ServerProvider): ManagedServerProvider => ({
   resolveMaintenance: () =>
@@ -92,6 +95,122 @@ const layerEmptySourceControlRegistry = Layer.effect(
     ),
   ),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+it.effect.each(["Codex", "Claude"] as const)(
+  "pins the %s supervisor and rejects unknown endpoints and unavailable models",
+  (provider) =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make(provider === "Codex" ? "codex" : "claudeAgent");
+      const instanceId = ProviderInstanceId.make(driver);
+      const config = {
+        ...DEFAULT_AUTOPILOTS[0]!,
+        provider,
+        instanceId,
+        options: [{ id: provider === "Codex" ? "reasoningEffort" : "effort", value: "high" }],
+      };
+      const snapshot: ServerProvider = {
+        instanceId,
+        driver,
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated", type: provider === "Codex" ? "chatgpt" : "max" },
+        version: null,
+        checkedAt: "1970-01-01T00:00:00Z",
+        models: [
+          {
+            slug: "tested",
+            name: "Test",
+            isCustom: false,
+            isDefault: true,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  type: "select",
+                  id: config.options[0]!.id,
+                  label: "Reasoning",
+                  options: [
+                    { id: "medium", label: "Medium", isDefault: true },
+                    { id: "high", label: "High" },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+        slashCommands: [],
+        skills: [],
+      };
+      expect(
+        AutopilotSupervisor.supervisorModel(
+          { ...config, options: [{ id: config.options[0]!.id, value: "unsupported" }] },
+          snapshot,
+        ),
+      ).toBeUndefined();
+      if (provider === "Codex")
+        expect(
+          AutopilotSupervisor.supervisorModel({ ...config, options: [] }, snapshot)?.options,
+        ).toEqual([{ id: "reasoningEffort", value: "medium" }]);
+      for (const auth of [
+        { ...snapshot.auth, endpointUnknown: true },
+        { ...snapshot.auth, endpoint: "https://proxy.test" },
+        { ...snapshot.auth, type: "apiKey" },
+      ]) {
+        expect(AutopilotSupervisor.supervisorModel(config, { ...snapshot, auth })).toBeUndefined();
+      }
+      expect(
+        AutopilotSupervisor.supervisorModel({ ...config, model: "missing" }, snapshot),
+      ).toBeUndefined();
+      const fs = yield* FileSystem.FileSystem;
+      const folders: string[] = [];
+      const instance: ProviderInstance = {
+        instanceId,
+        driverKind: driver,
+        continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+        displayName: undefined,
+        enabled: true,
+        snapshot: makeStaticSnapshot(snapshot),
+        orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
+        textGeneration: makeRecordingTextGeneration([], "{}"),
+        autopilot: ({ cwd, modelSelection }) =>
+          Effect.gen(function* () {
+            expect(modelSelection.instanceId).toBe(instanceId);
+            expect(modelSelection.model).toBe("tested");
+            expect(modelSelection.options).toEqual(config.options);
+            expect(yield* fs.readDirectory(cwd).pipe(Effect.orDie)).toEqual([]);
+            folders.push(cwd);
+            return { action: "done" as const, message: "" };
+          }),
+      };
+      const supervisor = yield* AutopilotSupervisor.AutopilotSupervisor.pipe(
+        Effect.provide(
+          AutopilotSupervisor.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                layerProviderInstanceRegistry([instance]),
+                ServerSettings.layerTest({ autopilots: [config] }),
+                ProviderInstallationGate.layer,
+              ),
+            ),
+          ),
+        ),
+      );
+      const stale = yield* Effect.flip(
+        supervisor.decide({
+          config: { ...config, options: [] },
+          prompt: "Changed effort",
+          projectId: null,
+          attachments: [],
+        }),
+      );
+      expect(stale.detail).toContain("no longer available");
+      for (const prompt of ["First turn", "Next turn"]) {
+        yield* supervisor.decide({ config, prompt, projectId: null, attachments: [] });
+      }
+      expect(new Set(folders).size).toBe(2);
+      for (const folder of folders) expect(yield* fs.exists(folder)).toBe(false);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 const PREFLIGHT_PRIMARY_STATES = [

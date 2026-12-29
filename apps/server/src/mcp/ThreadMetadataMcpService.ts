@@ -74,6 +74,13 @@ function metadataCommand(input: {
         threadId: input.threadId,
         title: firstLineTitle(input.update.title) ?? input.update.title!,
       };
+    case "set_autopilot":
+      return {
+        type: "thread.metadata.update",
+        commandId: input.commandId,
+        threadId: input.threadId,
+        autopilotId: input.update.autopilotId,
+      };
     case "regenerate_title":
       return {
         type: "thread.metadata.update",
@@ -90,7 +97,7 @@ function resultFromThread(input: {
   readonly sequence: number;
   readonly thread: Pick<
     OrchestrationV2AppThread,
-    "id" | "title" | "titleRegeneration" | "linkedPullRequest" | "updatedAt"
+    "id" | "title" | "autopilot" | "titleRegeneration" | "linkedPullRequest" | "updatedAt"
   >;
 }): ThreadMetadataMcpUpdateResult {
   return {
@@ -99,6 +106,9 @@ function resultFromThread(input: {
     commandId: input.commandId,
     sequence: input.sequence,
     title: input.thread.title,
+    ...(input.action === "set_autopilot"
+      ? { autopilotId: input.thread.autopilot?.configId ?? null }
+      : {}),
     titleRegeneration:
       input.thread.titleRegeneration === undefined || input.thread.titleRegeneration === null
         ? null

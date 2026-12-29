@@ -70,6 +70,7 @@ const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknow
 type CodexTextGenerationSnapshot = Pick<ServerProvider, "models" | "version" | "installedVersion">;
 // Codex's own snake_case feature names; Codex special-cases an ephemeral "thread_title".
 const CODEX_THREAD_SOURCE = {
+  autopilot: "autopilot",
   generateThreadTitle: "thread_title",
   generateCommitMessage: "commit_message",
   generatePrContent: "pr_content",
@@ -306,14 +307,21 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         )?.slug ??
         listed.find((candidate) => codexModelFamily(candidate.slug) === requestedFamily)?.slug;
       const model =
-        matchedModel ??
-        listed.find((candidate) => candidate.isDefault)?.slug ??
-        listed.find((candidate) => !candidate.isLegacy)?.slug ??
-        listed[0]?.slug ??
-        requestedModel;
+        operation === "autopilot"
+          ? requestedModel
+          : (matchedModel ??
+            listed.find((candidate) => candidate.isDefault)?.slug ??
+            listed.find((candidate) => !candidate.isLegacy)?.slug ??
+            listed[0]?.slug ??
+            requestedModel);
       // The selection's options were chosen for the requested model and may not fit a fallback.
       const fellBack = matchedModel === undefined && model !== requestedModel;
-      const launchArgs = resolveCodexLaunchArgs(effectiveConfig.launchArgs, effectiveEnvironment);
+      const supervising = operation === "autopilot";
+      // Only T3's own managed login needs launch arguments. User profiles can install
+      // tools, change providers, or add instructions that are invisible in the chat.
+      const launchArgs = supervising
+        ? (resolved?.config.launchArgs ?? "")
+        : resolveCodexLaunchArgs(effectiveConfig.launchArgs, effectiveEnvironment);
       const reasoningEffort =
         (fellBack
           ? undefined
@@ -322,7 +330,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const serviceTier =
         resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
       const binary = effectiveConfig.binaryPath || "codex";
-      const env = {
+      const env: NodeJS.ProcessEnv = {
         ...codexAppServerEnvironment(effectiveEnvironment),
         ...(effectiveConfig.homePath
           ? {
@@ -333,13 +341,37 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
             }
           : {}),
       };
-      const enabledMcpServers = yield* listEnabledMcpServers({
-        operation,
-        binary,
-        cwd,
-        env,
-        launchArgs: codexMcpListLaunchArgs(launchArgs),
-      });
+      if (supervising) {
+        delete env.OPENAI_BASE_URL;
+        delete env.OPENAI_API_KEY;
+        delete env.CODEX_API_KEY;
+        // T3 supplies managed authentication independently of CODEX_HOME. A clean
+        // home also keeps account-wide instructions out of these decisions.
+        if (resolved) {
+          env.CODEX_HOME = yield* fileSystem
+            .makeTempDirectoryScoped({ prefix: "t3-autopilot-home-" })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new TextGenerationError({
+                    operation,
+                    cause,
+                    detail: "Unable to prepare an isolated Codex home.",
+                  }),
+              ),
+            );
+          delete env.CODEX_SQLITE_HOME;
+        }
+      }
+      const enabledMcpServers = supervising
+        ? []
+        : yield* listEnabledMcpServers({
+            operation,
+            binary,
+            cwd,
+            env,
+            launchArgs: codexMcpListLaunchArgs(launchArgs),
+          });
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
       const execLaunchArgs = codexExecLaunchArgs(launchArgs);
       // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
@@ -360,6 +392,39 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         binary,
         [
           "exec",
+          ...(supervising
+            ? [
+                "--ignore-user-config",
+                "--ignore-rules",
+                "--no-subagents",
+                "--config",
+                "features.shell_tool=false",
+                "--config",
+                "features.unified_exec=false",
+                "--config",
+                "features.multi_agent=false",
+                "--config",
+                "features.multi_agent_v2=false",
+                "--config",
+                "features.memories=false",
+                "--config",
+                "features.goals=false",
+                "--config",
+                "agents.enabled=false",
+                // A read-only sandbox still lets view_image read files outside the
+                // checkout. Restrict it to the fresh, empty working directory.
+                "--config",
+                'default_permissions="autopilot"',
+                "--config",
+                'permissions.autopilot.filesystem={":workspace_roots"="read"}',
+                "--config",
+                "features.image_generation=false",
+                "--config",
+                "project_doc_max_bytes=0",
+                "--config",
+                'web_search="disabled"',
+              ]
+            : []),
           // Before launch args: a later table would replace servers their -c flags define.
           ...(mcpServersOff ? ["--config", mcpServersOff] : []),
           ...execLaunchArgs,
@@ -371,8 +436,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "--ephemeral",
           ...codexThreadSourceArgs(snapshot, operation),
           "--skip-git-repo-check",
-          "-s",
-          "read-only",
+          ...(supervising ? [] : ["-s", "read-only"]),
           "--model",
           model,
           "--config",
@@ -483,7 +547,5 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     }).pipe(Effect.ensuring(cleanup));
   });
 
-  return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson, {
-    enforcesOutputSchema: true,
-  });
+  return TextGenerationOperations.withAutopilot("CodexTextGeneration", runCodexJson);
 });

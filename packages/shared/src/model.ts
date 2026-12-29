@@ -5,6 +5,7 @@ import {
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
 } from "@t3tools/contracts/model";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Option from "effect/Option";
@@ -605,6 +606,25 @@ export function normalizeSelectionOptions(
   return options
     ? { ...selection, options }
     : { instanceId: selection.instanceId, model: selection.model };
+}
+
+/** Autopilot only runs built-in models exposed by the account's text generator. */
+export function autopilotModels(provider: ServerProvider) {
+  if (
+    (provider.driver !== "codex" && provider.driver !== "claudeAgent") ||
+    provider.supportsTextGeneration === false
+  )
+    return [];
+  return provider.models.filter(
+    (model) => !model.isCustom && model.supportsTextGeneration !== false,
+  );
+}
+
+export function resolveAutopilotModel(provider: ServerProvider, model: string) {
+  const models = autopilotModels(provider);
+  return model === "default"
+    ? (models.find((m) => m.isDefault) ?? models.find((m) => !m.isLegacy))
+    : models.find((m) => m.slug === model);
 }
 
 /** A model picker's pick: re-picking the current model keeps its options, another model starts without any. */

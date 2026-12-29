@@ -234,7 +234,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             ),
           )
         : cwd;
-    const catalog = yield* routeModelCatalog(yield* scopedModelCatalog, workingDirectory);
+    const supervising = operation === "autopilot";
+    const catalog = supervising
+      ? yield* modelCatalog
+      : yield* routeModelCatalog(yield* scopedModelCatalog, workingDirectory);
     const resolvedModelSelection = {
       ...modelSelection,
       model: resolveClaudeModelSlug(catalog, modelSelection.model),
@@ -271,17 +274,19 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         : undefined;
     const fastMode =
       fastModeDescriptor?.type === "boolean" ? fastModeDescriptor.currentValue : undefined;
-    const launchArgSettings = yield* readClaudeLaunchArgSettings({
-      settings: claudeSettings,
-      // The investigated checkout holds the change under review, not the user's files.
-      cwd: investigate?.projectCwd ?? cwd,
-      fileSystem,
-      path,
-    }).pipe(
-      Effect.mapError(
-        (cause) => new TextGenerationError({ operation, detail: cause.message, cause }),
-      ),
-    );
+    const launchArgSettings = supervising
+      ? undefined
+      : yield* readClaudeLaunchArgSettings({
+          settings: claudeSettings,
+          // The investigated checkout holds the change under review, not the user's files.
+          cwd: investigate?.projectCwd ?? cwd,
+          fileSystem,
+          path,
+        }).pipe(
+          Effect.mapError(
+            (cause) => new TextGenerationError({ operation, detail: cause.message, cause }),
+          ),
+        );
     const settings = {
       ...(investigate
         ? investigationSettings(
@@ -316,7 +321,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
 
     // `claude -p` accepts images only as content blocks of a stream-json user message.
     const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);
-    const imageBlocks = textOnlyModels.has(apiModelId) ? [] : yield* readImageBlocks(attachments);
+    const imageBlocks =
+      !supervising && textOnlyModels.has(apiModelId) ? [] : yield* readImageBlocks(attachments);
     const imageStdin =
       imageBlocks.length > 0
         ? `${yield* encodeJsonForOperation(
@@ -336,6 +342,26 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
+      if (supervising && managedMcpConfig) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: "Managed MCP tools prevent isolated supervision.",
+        });
+      }
+      if (
+        supervising &&
+        (claudeEnvironment.ANTHROPIC_BASE_URL ||
+          claudeEnvironment.CLAUDE_CODE_USE_BEDROCK ||
+          claudeEnvironment.CLAUDE_CODE_USE_VERTEX ||
+          claudeEnvironment.CLAUDE_CODE_USE_FOUNDRY ||
+          claudeEnvironment.ANTHROPIC_API_KEY ||
+          claudeEnvironment.ANTHROPIC_AUTH_TOKEN)
+      ) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: "Autopilot requires a direct Claude sign-in.",
+        });
+      }
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || "claude",
         [
@@ -360,7 +386,15 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
+          ...(supervising
+            ? [
+                "--safe-mode",
+                "--restricted",
+                "--system-prompt",
+                "Supervise the visible conversation only. Follow the workflow and return the requested decision.",
+              ]
+            : []),
+          ...(investigate || supervising ? ["--setting-sources", ""] : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.
@@ -371,7 +405,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         { env: claudeEnvironment },
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env: claudeEnvironment,
+        env: supervising
+          ? { ...claudeEnvironment, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
+          : claudeEnvironment,
         cwd: workingDirectory,
         shell: spawnCommand.shell,
         stdin: {
@@ -413,7 +449,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       runClaudeCommand(true, withImages).pipe(
         Effect.filterOrElse(
           (result) =>
-            result.exitCode === 0 || !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
+            supervising ||
+            result.exitCode === 0 ||
+            !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
           () => runClaudeCommand(false, withImages),
         ),
       );
@@ -421,7 +459,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     const rawStdout = yield* runClaudeAttempt(true).pipe(
       // Text-only models (custom models behind Anthropic-compatible endpoints) reject image blocks.
       Effect.filterOrElse(
-        (result) => result.exitCode === 0 || imageStdin === undefined,
+        (result) => supervising || result.exitCode === 0 || imageStdin === undefined,
         (imageResult) =>
           runClaudeAttempt(false).pipe(
             Effect.tap((result) =>
@@ -495,10 +533,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
   });
 
-  return TextGenerationOperations.fromRunner(
+  return TextGenerationOperations.withAutopilot(
     "ClaudeTextGeneration",
     <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
       Effect.scoped(runClaudeJson(request)),
-    { enforcesOutputSchema: true },
   );
 });

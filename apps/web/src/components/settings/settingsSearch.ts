@@ -1202,6 +1202,12 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "autopilot",
+    title: msg("Autopilot"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+  },
+  {
     id: "subagent-routing",
     title: msg("Subagent routing"),
     to: "/settings/threads",

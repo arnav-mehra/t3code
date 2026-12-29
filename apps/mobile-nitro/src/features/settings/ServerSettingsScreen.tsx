@@ -1,3 +1,14 @@
+import {
+  autopilotAgents,
+  selectAutopilotModel,
+  autopilotModelLabel,
+  autopilotSelection,
+  newAutopilot,
+  saveAutopilot,
+} from "@t3tools/client-runtime/autopilot";
+import { useAtomValue } from "@effect/atom-react";
+import { openModelPickerForDraft } from "../modelPicker/ModelPicker.tsx";
+import { randomUUID } from "../../platform/native.ts";
 import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import {
   T3_TOOLS_TITLE,
@@ -13,6 +24,7 @@ import type { ThreadEnvMode, WorktreeSubmodules } from "@t3tools/contracts/envir
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
+  type AutopilotConfig,
   type AgentFeedbackMode,
   type ProjectScopedServerSettingKey,
   type ResponseStreamingMode,
@@ -732,6 +744,16 @@ export function ServerSettingsScreen() {
                 )}
               </GroupedSection>
             )}
+            {!projectSelected && reference && targets.length === 1 ? (
+              <AutopilotEditor
+                key={targetsKey}
+                list={reference.settings.autopilots}
+                environmentId={reference.environment.environmentId}
+                agents={autopilotAgents(reference.settings.providerInstances)}
+                disabled={disabledFor("autopilots")}
+                write={write}
+              />
+            ) : null}
             <GroupedSection title={m(msg("Preview browser"))}>
               {toggle(
                 "enableAgentBrowserAccess",
@@ -1105,6 +1127,117 @@ function AgentFeedbackSection(props: {
           }
         />
       ))}
+    </GroupedSection>
+  );
+}
+
+function AutopilotEditor({
+  environmentId,
+  agents,
+  list,
+  disabled,
+  write,
+}: {
+  environmentId: EnvironmentId;
+  agents: ReturnType<typeof autopilotAgents>;
+  list: readonly AutopilotConfig[];
+  disabled: boolean;
+  write: (patch: ServerSettingsPatch) => void;
+}) {
+  const m = useMessages();
+  const [draft, edit] = useState<AutopilotConfig | null>(null);
+  const providers = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.providers ?? [];
+  const agentLabel = (item: AutopilotConfig) =>
+    agents.find((a) => a.instanceId === item.instanceId)?.label ?? item.instanceId;
+  const modelLabel = (item: AutopilotConfig) =>
+    agentLabel(item) + " · " + autopilotModelLabel(item, providers, m(msg("Default")));
+  const save = (autopilots: readonly AutopilotConfig[]) => {
+    write({ autopilots });
+    edit(null);
+  };
+  const labels = {
+    title: m(msg("Title")),
+
+    prompt: m(msg("Workflow prompt")),
+  };
+
+  const theme = useTheme();
+  return (
+    <GroupedSection title={m(msg("Autopilot"))}>
+      <View layout={{ gap: 10, padding: 12 }}>
+        {draft ? (
+          <>
+            <Button
+              label={m(msg("Default agent")) + " · " + modelLabel(draft)}
+              tone="secondary"
+              disabled={disabled}
+              onPress={() =>
+                openModelPickerForDraft({
+                  environmentId,
+                  projectId: null,
+                  selection: autopilotSelection(draft, providers),
+                  runtimeMode: "approval-required",
+                  onSelectModel: (selection) =>
+                    edit(
+                      (current) => current && selectAutopilotModel(current, providers, selection),
+                    ),
+                })
+              }
+            />
+            {(["title", "prompt"] as const).map((field) => (
+              <View
+                key={field}
+                layout={{ padding: 8 }}
+                style={{ background: theme.inputBackground, cornerRadius: 10 }}
+              >
+                <TextInput
+                  defaultValue={draft[field]}
+                  multiline={field === "prompt"}
+                  placeholder={labels[field]}
+                  layout={{ minHeight: field === "prompt" ? 96 : 36 }}
+                  onTextChanged={(change) =>
+                    edit((current) => current && { ...current, [field]: change.text })
+                  }
+                />
+              </View>
+            ))}
+            <Button
+              label={m(msg("Save"))}
+              disabled={disabled || !saveAutopilot(list, draft, "preview")}
+              onPress={() => {
+                const next = saveAutopilot(list, draft, randomUUID());
+                if (next) save(next);
+              }}
+            />
+            <Button label={m(msg("Cancel"))} tone="secondary" onPress={() => edit(null)} />
+            {draft.id ? (
+              <Button
+                label={m(msg("Delete"))}
+                tone="secondary"
+                disabled={disabled}
+                onPress={() => save(list.filter((item) => item.id !== draft.id))}
+              />
+            ) : null}
+          </>
+        ) : (
+          <>
+            {list.map((item) => (
+              <Button
+                key={item.id}
+                label={item.title + " · " + modelLabel(item)}
+                tone="secondary"
+                disabled={disabled}
+                onPress={() => edit(item)}
+              />
+            ))}
+            <Button
+              label={m(msg("Add workflow"))}
+              disabled={disabled || list.length >= 32}
+              onPress={() => edit(newAutopilot)}
+            />
+          </>
+        )}
+      </View>
     </GroupedSection>
   );
 }

@@ -1560,6 +1560,70 @@ const SubagentRoutes = Schema.Struct({
   test: SubagentTarget,
   general: SubagentTarget,
 });
+export const AutopilotConfig = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(16000)),
+  provider: Schema.Literals(["Codex", "Claude"]),
+  instanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  options: Schema.optionalKey(ProviderOptionSelections),
+});
+export type AutopilotConfig = typeof AutopilotConfig.Type;
+
+// Preserve prompts saved by the initial direct-API version. API model IDs are not CLI selections.
+const LegacyAutopilot = Schema.Struct({
+  ...AutopilotConfig.fields,
+  instanceId: Schema.optional(ProviderInstanceId),
+  provider: Schema.Literals(["OpenAI", "Anthropic"]),
+}).pipe(
+  Schema.decodeTo(
+    Schema.toType(AutopilotConfig),
+    SchemaTransformation.transform({
+      decode: (item): AutopilotConfig => ({
+        ...item,
+        provider: item.provider === "OpenAI" ? "Codex" : "Claude",
+        instanceId: ProviderInstanceId.make(item.provider === "OpenAI" ? "codex" : "claudeAgent"),
+        model: "default",
+      }),
+      encode: (item) => ({
+        ...item,
+        provider: item.provider === "Codex" ? ("OpenAI" as const) : ("Anthropic" as const),
+      }),
+    }),
+  ),
+);
+const Autopilots = Schema.Array(Schema.Union([AutopilotConfig, LegacyAutopilot])).check(
+  Schema.isMaxLength(32),
+  Schema.makeFilter((items) => new Set(items.map((item) => item.id)).size === items.length),
+);
+
+export const DEFAULT_AUTOPILOTS: ReadonlyArray<AutopilotConfig> = [
+  {
+    id: "resume",
+    title: "Resume workflow",
+    provider: "Codex",
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "default",
+    prompt:
+      "Continue the user's current task from where this chat left off. Check what is already done, ask for the next missing step and verify the result. Stop when the original request is satisfied.",
+  },
+  {
+    id: "engineering",
+    title: "Engineering through PR3",
+    provider: "Codex",
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "default",
+    prompt: `Resume from the current evidence. Skip completed steps. Direct the coding agent through the following workflow, one useful follow-up at a time.
+Start with any linked Linear ticket and the current code. Ask the agent to read them and show the acceptance criteria and relevant code here.
+For a bug, after the first fix ask what fundamental issue caused it, challenge symptom-only fixes, and have the agent fix the root cause and verify the regression.
+For a feature with a UI, request mockups before implementation. Review the layout and flow from the end user's perspective, give concrete feedback on organization, logic, appearance and accessibility, then have the agent refine and implement it. Ask for a textual walkthrough if you cannot see the visual.
+Ask the agent to open or update a ready-for-review PR. Ask to see the important diff hunks and the size of net new logic excluding moves and refactors. Review them against expectations for clarity and organization. For large changes scrutinize architectural boundaries and opportunities to simplify. Point out specific issues, ask the agent to audit and fix its own work, and recheck the updated diff.
+Ask for a smoke test and actual results. For new features or UI run the full frontend and backend locally in a suitable dev org. Exercise the user flow, capture screenshots or video without private data and attach evidence to the PR description. Verify the links.
+Finish by asking the coding agent to complete the repository's $pr3 workflow for the latest head. Check for explicit completion evidence and a PR link before marking done. Never ask to merge. If a permission, credential or decision is missing, pause for the user.`,
+  },
+];
+
 export const ServerSettings = Schema.Struct({
   subagentRoutes: SubagentRoutes.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
@@ -1724,6 +1788,7 @@ export const ServerSettings = Schema.Struct({
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)),
   ),
+  autopilots: Autopilots.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_AUTOPILOTS))),
   /** Claude and Codex predict the next prompt after completed turns. On unless stored false; see `ServerSettingsFullWire`. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Beta: harnesses compact a thread's context beside the turn. Codex threads follow a change at their next turn. */
@@ -2515,6 +2580,7 @@ export const ServerSettingsPatch = Schema.Struct({
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
+  autopilots: Schema.optionalKey(Autopilots),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   eagerMcpServers: Schema.optionalKey(Schema.Array(Schema.String)),

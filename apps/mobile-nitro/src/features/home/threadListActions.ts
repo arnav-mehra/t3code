@@ -680,6 +680,13 @@ export async function regenerateThreadTitle(input: Thread) {
   }
 }
 
+export async function changeAutopilot(thread: Thread, autopilotId: string | null) {
+  await runAtomCommand(appAtomRegistry, threadEnvironment.updateMetadata, {
+    environmentId: thread.environmentId,
+    input: { threadId: thread.id, autopilotId },
+  });
+}
+
 export async function renameThread(input: Thread) {
   const thread = liveThread(input);
   const entered = await prompt({

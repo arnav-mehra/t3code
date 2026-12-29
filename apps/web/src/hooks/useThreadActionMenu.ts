@@ -1,3 +1,4 @@
+import { readEnvironmentSettings } from "./useSettings";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -105,6 +106,7 @@ export function useThreadActionMenu(input: {
     turnThreadIntoProject,
   } = useThreadActions();
   const setThreadGroups = useSetThreadGroups();
+  const changeAutopilot = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -164,6 +166,8 @@ export function useThreadActionMenu(input: {
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
         isRegeneratingTitle,
+        autopilots: configLoaded ? readEnvironmentSettings(threadRef.environmentId).autopilots : [],
+        autopilot: thread.autopilot,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
         supports,
@@ -191,6 +195,16 @@ export function useThreadActionMenu(input: {
           new Error(m(msg("This connection cannot change threads."))),
           m,
         );
+        return;
+      }
+      if (action.startsWith("autopilot:")) {
+        await changeAutopilot({
+          environmentId: threadRef.environmentId,
+          input: {
+            threadId: threadRef.threadId,
+            autopilotId: action.slice("autopilot:".length) || null,
+          },
+        });
         return;
       }
       if (action.startsWith("snooze:")) {

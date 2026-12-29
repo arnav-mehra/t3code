@@ -28,6 +28,16 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 - **Send and go to next** (web/desktop): Press the same shortcut in an existing idle thread to send and open the next thread in the list. After the last thread, it opens a new thread. If your send shortcut already requires `Cmd/Ctrl+Enter`, add `Shift`.
 - **Same prompt, multiple models** (web/desktop, Git projects): `Shift`-click models in a new thread's model picker to select several. Sending starts a separate thread and worktree for each model.
 
+## Continue a chat with Autopilot
+
+Right-click an active chat and choose **Autopilot → Resume workflow** to pick up where you left off. **Engineering through PR3** asks the coding agent to check linked issues, review the fix or design, show the diff, test the change, and finish the repository’s `$pr3` workflow. You can edit either preset or add your own under **Settings → Threads → Autopilot**.
+
+Choose a signed-in Codex or Claude account under **Settings → Providers**. Autopilot uses that account’s allowance and starts a fresh session for each decision. No separate API key is needed. Both presets use Codex by default. Edit a workflow and open **Default agent** to choose a model and its reasoning effort from the chat picker. Save the workflow to keep that selection. It applies only to the supervisor. You can choose a different supervisor from the coding agent, including Claude supervising Codex. If the selected account or model is unavailable, Autopilot pauses.
+
+Each decision shares the workflow prompt, chat title, recent visible messages, issue and pull request links, and up to three screenshots attached to the latest answer. The supervisor works in an empty folder with no checkout access. A locally installed Codex CLI can still include your account’s global instructions. For a clean instruction context, use T3-managed Codex or Claude. Ask the coding agent to show code and evidence in the chat for review.
+
+The airplane marks an active workflow. Autopilot waits for the coding agent, then sends labeled follow-ups using the chat’s existing permissions. It pauses on blockers or after 20 follow-ups. Hover over the paused indicator for the reason and select the workflow again to resume. Sending your own message or stopping the chat turns Autopilot off. Choose **Autopilot → Turn off** to leave a running turn alone.
+
 ## Move a thread on the same machine
 
 Choose **Move to project…** from an idle thread's menu or the command palette. The thread keeps its conversation and link. The next message runs in the destination project folder. Files stay in the folder where you left them.

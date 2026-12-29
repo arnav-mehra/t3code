@@ -1,3 +1,4 @@
+import { AutopilotSettings } from "./AutopilotSettings";
 import { OrchestratorMcpTaskRole } from "@t3tools/contracts/orchestratorMcp";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -2603,6 +2604,9 @@ export function ThreadsSettingsPanel() {
 
       <SettingsSection id="subagents" title={gt`Subagents`}>
         <SubagentRouting />
+        {!isProjectScope && hasServerTargets ? (
+          <AutopilotSettings key={environment?.environmentId} providers={serverProviders} />
+        ) : null}
       </SettingsSection>
       <SettingsSection id="text-generation" title={gt`Text generation`}>
         <SettingsRow

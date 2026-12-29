@@ -582,6 +582,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         ),
       orchestrationAdapter,
       textGeneration,
+      autopilot: textGeneration.autopilot,
       investigatesCheckout: true,
       consumeResetCredit,
       auth,

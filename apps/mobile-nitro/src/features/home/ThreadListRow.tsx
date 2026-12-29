@@ -60,6 +60,7 @@ import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
+import { autopilotChoices, autopilotTitle } from "@t3tools/client-runtime/autopilot";
 import { msg, type Msg } from "gt-i18n";
 import { sameProjects } from "@t3tools/client-runtime/state/project-grouping";
 import { memo, type ReactNode, useRef } from "react";
@@ -850,7 +851,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
       content={{
         tone,
         environmentId: thread.environmentId,
-        title: thread.title,
+        title: autopilotTitle(thread.title, thread.autopilot),
         titleColor: card.muteTitle ? tone.muted : tone.foreground,
         titleDimmed: thread.titleRegeneration != null,
         searchQuery: context.titleQuery,
@@ -1070,7 +1071,7 @@ function defaultThreadCard(
               card.fade || thread.titleRegeneration != null ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE
             }
           >
-            {thread.title}
+            {autopilotTitle(thread.title, thread.autopilot)}
           </Text>
         ) : (
           <View layout={FLEX_ONE_LAYOUT}>
@@ -1325,6 +1326,10 @@ function ThreadListRowView(props: ThreadRowData) {
     id: string,
     displayedPresets: RowSnoozePresets,
   ): void | Promise<boolean> => {
+    if (id.startsWith("autopilot:")) {
+      void Actions.changeAutopilot(thread, id.slice("autopilot:".length) || null);
+      return;
+    }
     switch (id) {
       case "select":
         context.onStartMultiSelect(thread);
@@ -1495,6 +1500,17 @@ function ThreadListRowView(props: ThreadRowData) {
       : [];
     const snoozeEntries = showSnoozeMenu("menu", resolveSnoozeMenu(swipeActions));
     const menu = threadRowMenu({
+      pilots:
+        canOperate &&
+        !snoozedRow &&
+        thread.settledOverride !== "settled" &&
+        thread.lineage.relationshipToParent !== "subagent"
+          ? autopilotChoices(
+              config?.settings.autopilots ?? [],
+              thread.autopilot,
+              m(msg("Turn off")),
+            )
+          : [],
       thread,
       variant,
       snoozed: snoozedRow,
@@ -1782,7 +1798,7 @@ function ThreadListRowView(props: ThreadRowData) {
               iosRenderer="core-text"
               style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
             >
-              {thread.title}
+              {autopilotTitle(thread.title, thread.autopilot)}
             </Text>
           ) : (
             <HighlightedTitle
@@ -1988,6 +2004,7 @@ function prColor(theme: Theme, pr: NonNullable<ReturnType<typeof threadPrBadge>>
 
 /** apps/mobile's row menu, nested the way it nests it on iOS. */
 function threadRowMenu(input: {
+  readonly pilots: ReturnType<typeof autopilotChoices>;
   readonly thread: EnvironmentThreadShell;
   readonly variant: ThreadListVariant;
   readonly snoozed: boolean;
@@ -2190,7 +2207,27 @@ function threadRowMenu(input: {
     handOff,
     destructive: [DELETE],
   };
-  const trailingWithArchive = [...copy, ...autoSettle, ARCHIVE];
+  const pilotMenu: RowMenuAction[] = input.pilots.length
+    ? [
+        {
+          id: "autopilot",
+          title: m(msg("Autopilot")),
+          image: "airplane",
+          subactions: [
+            ...(thread.autopilot?.paused
+              ? [{ id: "paused", title: thread.autopilot.paused, disabled: true }]
+              : []),
+            ...input.pilots.map(({ id, title, checked }) => ({
+              id,
+              title,
+              on: checked,
+              disabled: checked,
+            })),
+          ],
+        },
+      ]
+    : [];
+  const trailingWithArchive = [...pilotMenu, ...copy, ...autoSettle, ARCHIVE];
   const layout = (parts: Parameters<typeof layoutThreadListRowMenuActions<RowMenuAction>>[0]) =>
     layoutThreadListRowMenuActions<RowMenuAction>(parts, m).map(toMenuEntry);
   if (input.snoozed) {

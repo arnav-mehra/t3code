@@ -18,7 +18,8 @@ import {
   SYNTHETIC_CLAUDE_MODEL_CATALOG,
   SYNTHETIC_CLAUDE_STANDARD_MODEL,
 } from "../provider/ClaudeModelCatalog.testFixtures.ts";
-import * as TextGeneration from "./TextGeneration.ts";
+import type { AutopilotRunner } from "@t3tools/provider-core/server/textGenerationOperations";
+import type * as TextGeneration from "./TextGeneration.ts";
 import { sanitizeThreadTitle } from "@t3tools/provider-core/server/textGenerationUtils";
 import { makeClaudeTextGeneration } from "./ClaudeTextGeneration.ts";
 import { buildTranscriptionPostProcessingPrompt } from "./TranscriptionPostProcessing.ts";
@@ -69,7 +70,9 @@ function withFakeClaudeEnv<A, E, R>(
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
   },
-  effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
+  effectFn: (
+    textGeneration: TextGeneration.TextGeneration["Service"] & { autopilot: AutopilotRunner },
+  ) => Effect.Effect<A, E, R>,
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -126,6 +129,48 @@ const reviewGuideInput = {
 };
 
 it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
+  it.effect("passes the chosen Autopilot effort to Claude", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { action: "done", message: "" } }),
+        argsMustContain: "--effort low",
+      },
+      (service) =>
+        service
+          .autopilot({
+            cwd: process.cwd(),
+            modelSelection: {
+              ...createModelSelection(
+                ProviderInstanceId.make("claudeAgent"),
+                SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+              ),
+              options: [{ id: "effort", value: "low" }],
+            },
+            prompt: "Review visible messages",
+          })
+          .pipe(Effect.asVoid),
+    ),
+  );
+  it.effect("supervises with tools, hooks, settings, and persistence disabled", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { action: "done", message: "" } }),
+        argsMustContain: "--safe-mode --restricted --system-prompt",
+        stdinMustContain: "Review visible messages",
+        argsMustNotContain: "hidden",
+        claudeConfig: { launchArgs: `--settings '{"env":{"HIDDEN":"hidden"}}'` },
+      },
+      (service) =>
+        Effect.gen(function* () {
+          const result = yield* service.autopilot({
+            cwd: process.cwd(),
+            modelSelection: reviewGuideInput.modelSelection,
+            prompt: "Review visible messages",
+          });
+          expect(result).toEqual({ action: "done", message: "" });
+        }),
+    ),
+  );
   it.effect("gives a review guide the user's settings without their pre-approved tools", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

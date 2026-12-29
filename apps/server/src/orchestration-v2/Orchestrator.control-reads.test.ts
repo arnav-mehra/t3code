@@ -1,3 +1,17 @@
+import {
+  makeThread,
+  makeRun,
+  makeTurnItem,
+  makeDynamicToolItem,
+  threadCreatedEvent,
+  runEvent,
+  turnItemUpdatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
+import { AutopilotSupervisor } from "../textGeneration/AutopilotSupervisor.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as AutopilotWorker from "./AutopilotWorker.ts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ServerConfig } from "../config.ts";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
@@ -95,6 +109,135 @@ const makeTestLayer = (
     ),
   );
 const layerTest = makeTestLayer();
+it.effect("autopilot resumes from visible messages and drops a late follow-up after stop", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:autopilot");
+    const now = yield* DateTime.now;
+    const engine = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const asked = yield* Deferred.make<string>();
+    const answer = yield* Deferred.make<{ action: "send"; message: string }>();
+    const second = yield* Deferred.make<string>();
+    const runId = RunId.make("first");
+    yield* sink.write({
+      events: [
+        threadCreatedEvent("ap:create", makeThread(threadId, now)),
+        runEvent(
+          "ap:run",
+          "run.created",
+          { ...makeRun(threadId, runId, now), status: "interrupted" },
+          now,
+        ),
+        turnItemUpdatedEvent(
+          "ap:tool",
+          makeDynamicToolItem(threadId, TurnItemId.make("tool"), now, {
+            runId,
+            output: "PRIVATE_TOOL_RESULT",
+          }),
+          now,
+        ),
+        turnItemUpdatedEvent(
+          "ap:reply",
+          makeTurnItem(threadId, TurnItemId.make("reply"), now, {
+            type: "assistant_message",
+            runId,
+            ordinal: 2,
+            text: "The patch is ready.",
+            streaming: false,
+            messageId: MessageId.make("reply"),
+          }),
+          now,
+        ),
+      ],
+    });
+
+    yield* Layer.build(
+      AutopilotWorker.layer.pipe(
+        Layer.provide(ServerSettings.layerTest({})),
+        Layer.provide(ServerConfig.layerTest("/tmp", { prefix: "autopilot-test-" })),
+        Layer.provide(NodeServices.layer),
+        Layer.provide(
+          Layer.succeed(AutopilotSupervisor, {
+            decide: ({ prompt }) =>
+              prompt.includes("Smoke test passed.")
+                ? Deferred.succeed(second, prompt).pipe(Effect.andThen(Effect.never))
+                : Deferred.succeed(asked, prompt).pipe(Effect.andThen(Deferred.await(answer))),
+          }),
+        ),
+      ),
+    );
+    const requestId = CommandId.make("enable");
+    yield* engine.dispatch({
+      type: "thread.metadata.update",
+      commandId: requestId,
+      threadId,
+      autopilotId: "engineering",
+    });
+    const prompt = yield* Deferred.await(asked);
+    assert.include(prompt, "The patch is ready.");
+    assert.include(prompt, "$pr3");
+    assert.notInclude(prompt, "PRIVATE_TOOL_RESULT");
+    const from = yield* sink.latestSequence();
+    yield* Deferred.succeed(answer, { action: "send" as const, message: "Please smoke test." });
+    yield* engine.streamDomainEventsFrom(from).pipe(
+      Stream.filter((e) => e.type === "run.created"),
+      Stream.take(1),
+      Stream.runDrain,
+    );
+    const shell = yield* projections.getThreadShell(threadId);
+    assert.equal(shell?.autopilot?.round, 1);
+    assert.equal(
+      (yield* projections.getThreadProjection(threadId)).messages.at(-1)?.text,
+      "[Autopilot · Engineering through PR3]\nPlease smoke test.",
+    );
+    const turn = (yield* projections.getThreadProjection(threadId)).runs.at(-1)!;
+    yield* sink.write({
+      events: [
+        turnItemUpdatedEvent(
+          "ap:result",
+          makeTurnItem(threadId, TurnItemId.make("result"), now, {
+            type: "assistant_message",
+            runId: turn.id,
+            ordinal: 20,
+            text: "Smoke test passed.",
+            streaming: false,
+            messageId: MessageId.make("result"),
+          }),
+          now,
+        ),
+        runEvent(
+          "ap:finished",
+          "run.updated",
+          { ...turn, status: "completed", completedAt: now },
+          now,
+        ),
+      ],
+    });
+    assert.include(yield* Deferred.await(second), "Please smoke test.");
+    yield* engine.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("off"),
+      threadId,
+      autopilotId: null,
+    });
+    yield* engine.dispatch({
+      type: "message.dispatch",
+      threadId,
+      commandId: CommandId.make("late"),
+      messageId: MessageId.make("late"),
+      createdBy: "agent",
+      creationSource: "server",
+      attachments: [],
+      text: "Late",
+      dispatchMode: { type: "start_immediately" },
+      autopilotGuard: { requestId, round: 1, runId: shell!.latestRunId },
+    });
+    assert.isNull((yield* projections.getThreadShell(threadId))?.autopilot);
+    assert.lengthOf((yield* projections.getThreadProjection(threadId)).runs, 2);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 const liveSessionAdapter: typeof adapter = {
   ...adapter,
   openSession: ({ providerSessionId, runtimePolicy }) =>

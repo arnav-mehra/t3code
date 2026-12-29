@@ -52,6 +52,7 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  PlaneIcon,
   PinIcon,
   PinOffIcon,
   SquarePenIcon,
@@ -1593,6 +1594,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     )
   ) : null;
 
+  const pilot = thread.autopilot;
+  const pilotIcon = pilot ? (
+    <SharedTooltipTrigger
+      render={<span className="inline-flex shrink-0" />}
+      label={pilot.paused ?? pilot.title}
+    >
+      {pilot.paused ? (
+        <CircleAlertIcon aria-label={pilot.paused} className="size-3.5 text-warning" />
+      ) : (
+        <PlaneIcon
+          aria-label={gt`Autopilot` + " · " + pilot.title}
+          className="size-3.5 text-primary"
+        />
+      )}
+    </SharedTooltipTrigger>
+  ) : null;
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
   );
@@ -2066,6 +2083,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               titleLineItems
             ) : null}
             {pinIndicator}
+            {pilotIcon}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
@@ -2291,6 +2309,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
               {pinIndicator}
+              {pilotIcon}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>

@@ -2,6 +2,8 @@ import {
   threadGroupRowLayout,
   type ThreadGroupRow,
 } from "@t3tools/client-runtime/state/thread-groups";
+import { serverEnvironment } from "../../state/server";
+import { autopilotChoices, autopilotTitle } from "@t3tools/client-runtime/autopilot";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
@@ -1650,7 +1652,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : null;
   const baseAccessibilityLabel = threadListRowAccessibilityLabel(
     {
-      title: thread.title,
+      title: autopilotTitle(thread.title, thread.autopilot),
       variant,
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
@@ -1856,6 +1858,46 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : [],
     [gt, props.pinningSupported, thread.pinnedAt],
   );
+  const updatePilot = useAtomCommand(threadEnvironment.updateMetadata);
+  const pilots = useAtomValue(
+    serverEnvironment.configValueAtom(thread.environmentId),
+    (config) => config?.settings.autopilots,
+  );
+  const pilotMenu = useMemo<MenuAction[]>(() => {
+    const choices = autopilotChoices(pilots ?? [], thread.autopilot, gt`Turn off`);
+    return !canOperateThread ||
+      snoozedRow ||
+      thread.settledOverride === "settled" ||
+      thread.lineage.relationshipToParent === "subagent" ||
+      !choices.length
+      ? []
+      : [
+          {
+            id: "autopilot",
+            title: gt`Autopilot`,
+            image: "airplane",
+            subactions: [
+              ...(thread.autopilot?.paused
+                ? [{ id: "paused", title: thread.autopilot.paused, attributes: { disabled: true } }]
+                : []),
+              ...choices.map(({ id, title, checked }) => ({
+                id,
+                title,
+                state: checked ? ("on" as const) : ("off" as const),
+                attributes: { disabled: checked },
+              })),
+            ],
+          },
+        ];
+  }, [
+    canOperateThread,
+    pilots,
+    thread.autopilot,
+    snoozedRow,
+    thread.settledOverride,
+    thread.lineage.relationshipToParent,
+    gt,
+  ]);
   const autoSettleMenuItems = useMemo<MenuAction[]>(
     () =>
       props.autoSettleOptOutSupported
@@ -2016,7 +2058,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       secondary: groupsUnderMore ? [...secondaryMetaItems, ...groupMenuItems] : secondaryMetaItems,
       handOff: handOffActions,
     };
-    const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, archiveAction];
+    const trailingWithArchive = [
+      ...pilotMenu,
+      ...copyActions,
+      ...autoSettleMenuItems,
+      archiveAction,
+    ];
     if (snoozedRow) {
       return layoutThreadListRowMenuActions(
         {
@@ -2083,6 +2130,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       m,
     );
   }, [
+    pilotMenu,
     autoSettleMenuItems,
     canShareWithGuest,
     canContinueElsewhere,
@@ -2124,6 +2172,16 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (nativeEvent.event === "unsnooze") handleUnsnooze();
       if (nativeEvent.event === "pin") handlePin();
       if (nativeEvent.event === "unpin") handleUnpin();
+      if (nativeEvent.event.startsWith("autopilot:")) {
+        void updatePilot({
+          environmentId: thread.environmentId,
+          input: {
+            threadId: thread.id,
+            autopilotId: nativeEvent.event.slice("autopilot:".length) || null,
+          },
+        });
+        return;
+      }
       if (nativeEvent.event === "auto-settle:enabled") handleSetAutoSettle(true);
       if (nativeEvent.event === "auto-settle:disabled") handleSetAutoSettle(false);
       if (nativeEvent.event === "arrange") appAtomRegistry.set(threadArrangementOpenAtom, true);
@@ -2217,6 +2275,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       handlePin,
       handleSettle,
       handleSnooze,
+      updatePilot,
       handleSetAutoSettle,
       handleUnpin,
       handleUnsettle,
@@ -2343,7 +2402,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       : rowAppearance.foregroundClassName;
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
-    title: thread.title,
+    title: autopilotTitle(thread.title, thread.autopilot),
     titleClassName: cn(
       "text-base",
       !recede && "font-t3-medium",
@@ -2730,7 +2789,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               )}
               numberOfLines={1}
             >
-              {thread.title}
+              {autopilotTitle(thread.title, thread.autopilot)}
             </Text>
             {!inFolder && providerNameLabel ? (
               <Text

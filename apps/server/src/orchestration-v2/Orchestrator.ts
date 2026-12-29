@@ -753,6 +753,24 @@ export class OrchestratorV2 extends Context.Service<OrchestratorV2, Orchestrator
   "t3/orchestration-v2/Orchestrator/OrchestratorV2",
 ) {}
 
+/** A long-running dev server can stay open while the supervisor asks for a test. */
+export function autopilotTurnReady(shell: OrchestrationV2ThreadShell): boolean {
+  const background = shell.pendingBackgroundTasks ?? [];
+  return !(
+    shell.activeRunId ||
+    shell.handoffBlocked ||
+    shell.blockedOnThreadWait ||
+    shell.pendingRuntimeRequest ||
+    shell.runningSubagentCount ||
+    backgroundWorkHoldsCompletion(background) ||
+    backgroundWorkNeedsUserAction(background) ||
+    shell.archivedAt ||
+    shell.deletedAt ||
+    shell.snoozedUntil ||
+    shell.settledOverride === "settled"
+  );
+}
+
 /** Run ordinals can skip values: a queued run moves past newer runs when it starts. */
 function nextRunOrdinal(projection: Pick<OrchestrationV2ThreadProjection, "runs">): number {
   return projection.runs.reduce((max, run) => Math.max(max, run.ordinal), 0) + 1;
@@ -6242,11 +6260,60 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
     }
+    let autopilot = thread.autopilot;
+    if (command.type === "thread.metadata.update" && command.autopilotId !== undefined) {
+      const guard = command.autopilotGuard;
+      if (guard) {
+        const shell = yield* projectionStore
+          .getThreadShell(thread.id)
+          .pipe(mapDispatchError(command));
+        if (
+          autopilot?.requestId !== guard.requestId ||
+          autopilot.round !== guard.round ||
+          shell?.latestRunId !== guard.runId
+        )
+          return;
+      }
+      if (command.autopilotId === null) {
+        autopilot =
+          command.autopilotPause && autopilot
+            ? { ...autopilot, paused: command.autopilotPause }
+            : null;
+      } else {
+        const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        const config = settings.autopilots.find((item) => item.id === command.autopilotId);
+        if (
+          !config ||
+          (thread.handoff && thread.handoff.state !== "failed") ||
+          thread.archivedAt ||
+          thread.snoozedUntil ||
+          thread.settledOverride === "settled" ||
+          thread.lineage.relationshipToParent === "subagent"
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Choose a saved autopilot on an active chat.",
+          });
+        }
+        const shell = yield* projectionStore
+          .getThreadShell(thread.id)
+          .pipe(mapDispatchError(command));
+        autopilot = {
+          ...(shell?.latestRunId && !shell.activeRunId ? { resumeRunId: shell.latestRunId } : {}),
+          configId: config.id,
+          title: config.title,
+          requestId: command.commandId,
+          round: 0,
+        };
+      }
+    }
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
           return {
             ...thread,
+            autopilot: null,
             archivedAt: now,
             titleRegeneration: null,
             guestShare: null,
@@ -6261,6 +6328,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             thread.settledOverride === "settled" && thread.settledAt !== null && !wasPinned;
           return {
             ...thread,
+            autopilot: null,
             settledOverride: "settled",
             settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
             // Settled threads refuse recovery, so an armed resume would stay hidden until un-settled.
@@ -6301,6 +6369,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // Re-snoozing acknowledges the latest wake even at the same time; commandId deduplicates retries.
           return {
             ...thread,
+            autopilot: null,
             snoozedUntil,
             limitRecovery: thread.limitRecovery ? { ...thread.limitRecovery, snooze: false } : null,
             snoozedAt: now,
@@ -6435,6 +6504,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   };
           return {
             ...thread,
+            ...(command.autopilotId === undefined ? {} : { autopilot }),
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
@@ -8801,6 +8871,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    // Check under the same thread lock that accepts the new message. Stop, a human
+    // send, or a different activation can all race an in-flight supervisor response.
+    const guard = command.autopilotGuard;
+    const pilot = projection.thread.autopilot;
+    if (guard) {
+      const shell = yield* projectionStore
+        .getThreadShell(command.threadId)
+        .pipe(mapDispatchError(command));
+      if (
+        !shell ||
+        !pilot ||
+        pilot.paused ||
+        pilot.requestId !== guard.requestId ||
+        pilot.round !== guard.round ||
+        shell.latestRunId !== guard.runId ||
+        (shell.latestRunStopRequested && pilot.resumeRunId !== shell.latestRunId) ||
+        !autopilotTurnReady(shell) ||
+        !(yield* serverSettings.getSettings.pipe(Effect.orDie)).autopilots.some(
+          (item) => item.id === pilot.configId,
+        )
+      )
+        return;
+    }
+    if (pilot && (guard || command.createdBy === "user")) {
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: {
+          ...projection.thread,
+          autopilot: guard ? { ...pilot, round: pilot.round + 1 } : null,
+        },
+      });
+      projection = applyToProjection(projection, event);
+    }
     // An answer declined as a steer comes back as a follow-up of its stored message.
     const askedOn =
       options?.askingProviderThreadId ??
@@ -12583,7 +12691,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...rest,
-          ...(command.handoff === null ? {} : { handoff: command.handoff }),
+          ...(command.handoff === null ? {} : { handoff: command.handoff, autopilot: null }),
           updatedAt: now,
         },
       });
@@ -17407,6 +17515,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const projection = { ...records, turnItems };
     if (projection.thread.deletedAt !== null) return undefined;
+    if (projection.thread.autopilot) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...projection.thread, autopilot: null },
+      });
+    }
     // Queued after the interrupt, since a thread's effects run in order.
     const stopDelegatedTasks =
       command.stopDelegatedTasks === false ||
@@ -20061,6 +20180,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Effect.filterOrFail(
         (planned) =>
           planned.events.length > 0 ||
+          ((command.type === "thread.metadata.update" || command.type === "message.dispatch") &&
+            command.autopilotGuard !== undefined) ||
           // A pending restart may already have a stop marker from another command.
           pendingRestartStop !== undefined ||
           isUnobservedAcknowledgement(command) ||

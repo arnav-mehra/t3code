@@ -1,7 +1,23 @@
+import {
+  autopilotAgents,
+  selectAutopilotModel,
+  autopilotModelLabel,
+  autopilotSelection,
+  autopilotModelOptions,
+  newAutopilot,
+  saveAutopilot,
+} from "@t3tools/client-runtime/autopilot";
+import { uuidv4 as randomUUID } from "../../lib/uuid";
+import { AppTextInput } from "../../components/ui/AppText";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useAtom } from "@effect/atom-react";
+import * as Atom from "effect/reactivity/Atom";
+import { useEnvironmentServerConfig } from "../../state/entities";
+import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
+import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -10,6 +26,7 @@ import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
   codexMcpToolApprovalKey,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
+  type AutopilotConfig,
   type AgentFeedbackMode,
   type ResponseStreamingMode,
   type ServerSettings,
@@ -429,6 +446,16 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   </SettingsSection>
                 )}
+                {!projectSelected && reference && targets.length === 1 ? (
+                  <AutopilotEditor
+                    key={targetsKey}
+                    list={reference.settings.autopilots}
+                    environmentId={reference.environment.environmentId}
+                    agents={autopilotAgents(reference.settings.providerInstances)}
+                    disabled={disabledFor("autopilots")}
+                    write={write}
+                  />
+                ) : null}
                 <SettingsSection title={gt`Preview browser`}>
                   <SettingsSwitchRow
                     icon="globe"
@@ -848,5 +875,142 @@ function ManagedPolicyNotice(props: { readonly targets: readonly ScopedMobileSet
         here.
       </T>
     </Text>
+  );
+}
+
+const autopilotDraftAtom = Atom.family((_id: EnvironmentId) =>
+  Atom.make<AutopilotConfig | null>(null),
+);
+
+export function AutopilotModelRouteScreen({
+  route,
+}: StaticScreenProps<{ environmentId: EnvironmentId }>) {
+  const { environmentId } = route.params;
+  const navigation = useNavigation();
+  const config = useEnvironmentServerConfig(environmentId);
+  const providers = config?.providers ?? [];
+  const [draft, edit] = useAtom(autopilotDraftAtom(environmentId));
+  if (!draft) return null;
+  const selection = autopilotSelection(draft, providers);
+  const models = autopilotModelOptions(
+    buildModelOptions(config, selection, undefined, null),
+    providers,
+  );
+  return (
+    <ThreadSettingsPickerScreen
+      environmentId={environmentId}
+      projectId={null}
+      cwd={null}
+      providerGroups={groupByProvider(models)}
+      selectedModel={selection}
+      prompt=""
+      onPromptChange={() => {}}
+      onSelectModel={(option) => edit(selectAutopilotModel(draft, providers, option.selection))}
+      onUpdateOptionSelections={(options) =>
+        edit(selectAutopilotModel(draft, providers, { ...selection, options }))
+      }
+      runtimeMode="approval-required"
+      onClose={() => navigation.goBack()}
+    />
+  );
+}
+
+function AutopilotEditor({
+  environmentId,
+  agents,
+  list,
+  disabled,
+  write,
+}: {
+  environmentId: EnvironmentId;
+  agents: ReturnType<typeof autopilotAgents>;
+  list: readonly AutopilotConfig[];
+  disabled: boolean;
+  write: (patch: ServerSettingsPatch) => void;
+}) {
+  const m = useMessages();
+  const navigation = useNavigation();
+  const providers = useEnvironmentServerConfig(environmentId)?.providers ?? [];
+  const [draft, edit] = useAtom(autopilotDraftAtom(environmentId));
+  const agentLabel = (item: AutopilotConfig) =>
+    agents.find((a) => a.instanceId === item.instanceId)?.label ?? item.instanceId;
+  const modelLabel = (item: AutopilotConfig) =>
+    agentLabel(item) + " · " + autopilotModelLabel(item, providers, m(msg("Default")));
+  const save = (autopilots: readonly AutopilotConfig[]) => {
+    write({ autopilots });
+    edit(null);
+  };
+  const labels = {
+    title: m(msg("Title")),
+
+    prompt: m(msg("Workflow prompt")),
+  };
+
+  return (
+    <SettingsSection title={m(msg("Autopilot"))}>
+      {draft ? (
+        <>
+          <SettingsRow
+            icon="person.2"
+            label={m(msg("Default agent"))}
+            value={modelLabel(draft)}
+            disabled={disabled}
+            onPress={() => navigation.navigate("SettingsAutopilotModel", { environmentId })}
+          />
+          <View className="gap-2 px-4 py-3">
+            {(["title", "prompt"] as const).map((field) => (
+              <AppTextInput
+                key={field}
+                className="min-h-10 rounded-xl px-3 py-2 text-base text-foreground"
+                accessibilityLabel={labels[field]}
+                placeholder={labels[field]}
+                value={draft[field]}
+                editable={!disabled}
+                multiline={field === "prompt"}
+                autoCapitalize="none"
+                onChangeText={(text) => edit({ ...draft, [field]: text })}
+              />
+            ))}
+          </View>
+          <SettingsRow
+            icon="checkmark"
+            label={m(msg("Save"))}
+            disabled={disabled || !saveAutopilot(list, draft, "preview")}
+            onPress={() => {
+              const next = saveAutopilot(list, draft, randomUUID());
+              if (next) save(next);
+            }}
+          />
+          <SettingsRow icon="xmark" label={m(msg("Cancel"))} onPress={() => edit(null)} />
+          {draft.id ? (
+            <SettingsRow
+              icon="trash"
+              label={m(msg("Delete"))}
+              disabled={disabled}
+              onPress={() => save(list.filter((item) => item.id !== draft.id))}
+            />
+          ) : null}
+        </>
+      ) : (
+        <>
+          {list.map((item) => (
+            <SettingsRow
+              key={item.id}
+              icon="text.bubble"
+              label={item.title}
+              value={modelLabel(item)}
+              disabled={disabled}
+              onPress={() => edit(item)}
+            />
+          ))}
+          <SettingsRow
+            icon="plus"
+            label={m(msg("Add workflow"))}
+            disabled={disabled || list.length >= 32}
+            onPress={() => edit(newAutopilot)}
+          />
+        </>
+      )}
+    </SettingsSection>
   );
 }

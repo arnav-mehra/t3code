@@ -1,3 +1,6 @@
+import { autopilotChoices } from "@t3tools/client-runtime/autopilot";
+import type { AutopilotConfig } from "@t3tools/contracts/settings";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -7,6 +10,8 @@ import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
+  | "autopilot"
+  | `autopilot:${string}`
   | "find"
   | "popout"
   | "new-thread-on-branch"
@@ -104,6 +109,8 @@ export function buildDraftActionMenuItems(
 }
 
 export interface ThreadActionMenuState {
+  readonly autopilots?: readonly AutopilotConfig[];
+  readonly autopilot?: OrchestrationV2ThreadShell["autopilot"];
   readonly canOperate: boolean;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
@@ -366,6 +373,36 @@ function lockForReadOnly(
   });
 }
 
+function autopilotMenu(
+  state: Pick<ThreadActionMenuState, "autopilots" | "autopilot" | "isSettled" | "isSnoozed">,
+  resolve: MessageResolver,
+): ContextMenuItem<ThreadActionMenuId>[] {
+  const choices = autopilotChoices(
+    state.autopilots ?? [],
+    state.autopilot,
+    resolve(msg("Turn off")),
+  );
+  if (!choices.length) return [];
+  return [
+    {
+      id: "autopilot",
+      label: resolve(msg("Autopilot")),
+      icon: "plane",
+      children: [
+        ...(state.autopilot?.paused
+          ? [{ id: "autopilot" as const, label: state.autopilot.paused, disabled: true }]
+          : []),
+        ...choices.map(({ id, title, checked }) => ({
+          id,
+          label: title,
+          checked,
+          disabled: checked || (id !== "autopilot:" && (state.isSettled || state.isSnoozed)),
+        })),
+      ],
+    },
+  ];
+}
+
 /**
  * The sidebar row menu: text only, in four groups (status, edit and organize, transfer and copy,
  * remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
@@ -465,7 +502,7 @@ export function buildSidebarThreadMenuItems(
       : []),
   ];
   const groupedItems = joinMenuGroups([
-    status,
+    [...status, ...autopilotMenu(state, resolve)],
     [
       {
         id: "rename",
@@ -550,6 +587,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    ...autopilotMenu(state, resolve),
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
       : []),
